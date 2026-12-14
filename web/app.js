@@ -1074,6 +1074,18 @@ function stepper(id, dec) {
 stepper("center", 3);
 stepper("c3f", 3);
 stepper("c3amp");
+/** AMP, F and NCO to the transmitter ahead of a transmission (FT8web's dial), so that its start is only SSB ON; after
+ *  300 ms without a change, not while it transmits, not to the C5 (a command stops its receiver). */
+function c3Prepare() {
+  clearTimeout(st.prepTimer);
+  st.prepTimer = setTimeout(async () => {
+    if (!st.c3 || st.c3.c5 || st.tx || st.c3.ssbBusy || st.c3.sending) return;
+    for (const cmd of c3pending().filter((c) => /^CW SET (AMP|F|NCO) /.test(c))) {
+      await c3send(cmd); await new Promise((r) => setTimeout(r, 250));
+      if (st.tx) return;
+    }
+  }, 300);
+}
 /** Sends what differs from the C3's settings; false when the beacon text is not valid Morse. */
 async function applyC3() {
   const text = $("c3text").value.trim().toUpperCase();
@@ -1269,6 +1281,7 @@ function ft8Tune(hz) {
   if ($("mode").value !== "usb") { $("mode").value = "usb"; fillFilters(); $("bw").value = "200-3000"; if (st.demod) { const o = demodOptions(); st.demod.setMode(o.mode, o); } }
   setListen(rf);
   if (!band().qo || !$("txfollow").checked) { $("c3f").value = (hz / 1e6).toFixed(6); c3Up(); applyHint(); }
+  c3Prepare();
   if (st.fs && Math.abs(rf - st.centerHz) > 0.35 * st.fs) {   // outside the stream: a new centre (the dial in the middle)
     $("center").value = (hz / 1e6).toFixed(3);
     applyCenter();
@@ -1447,9 +1460,10 @@ async function startTx(pcmTx = null) {
       }
     }
     if (released()) { tx.ctx?.close().catch(() => {}); return; }
-    await c3send(`CW SET AMP ${Math.round(Number($("c3amp").value))}`); await new Promise((r) => setTimeout(r, 250));
-    await c3send(`CW SET F ${c3Fnom()}`); await new Promise((r) => setTimeout(r, 250));
-    if (st.c3.cfg?.nco !== c3Nco()) { await c3send(`CW SET NCO ${c3Nco()}`); await new Promise((r) => setTimeout(r, 250)); }
+    // AMP, F, NCO only when they differ from the transmitter's (each takes 250 ms; FT8web's are sent ahead, see c3Prepare)
+    for (const cmd of c3pending().filter((c) => /^CW SET (AMP|F|NCO) /.test(c))) {
+      await c3send(cmd); await new Promise((r) => setTimeout(r, 250));
+    }
     if (released()) return;
     st.c3.lines.length = 0; st.c3.fill = 0; st.c3.under = 0;
     st.c3.ssbBusy = true; st.c3.ssbAt = performance.now();
@@ -1467,10 +1481,8 @@ async function startTx(pcmTx = null) {
       tx.pump = setInterval(() => { if (tx.running && (st.c3.fill || 0) < TX_FILL) sendPairs(tx, tones.next(1250)); }, 10);
     } else if (audio) {
       let pos = 0;
-      if (pcmTx) {                                            // late after SSB ON: start where the slot is now (FT8 takes the DT)
-        tx.lateMs = Math.max(0, Date.now() - pcmTx.startAt);
-        pos = Math.min(audio.length, Math.round(tx.lateMs * FS / 1000));
-      }
+      // FT8web: all of it, however late (a few hundred ms = DT): skipping the start would cut FT4's data symbols (48 ms each)
+      if (pcmTx) tx.lateMs = Math.max(0, Date.now() - pcmTx.startAt);
       tx.pump = setInterval(() => {
         if (!tx.running || (st.c3.fill || 0) >= TX_FILL) return;
         if (pos >= audio.length) { tx.complete = true; stopTx(); return; }
