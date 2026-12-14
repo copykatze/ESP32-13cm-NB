@@ -1,6 +1,6 @@
 // The page: S3 receiver (spectrum, waterfall, CW audio) and C3 beacon control, through tools/web_bridge.py or Web Serial;
 // or the ESP32-C5 NB transceiver (c5nb) on one port, 13 cm and 6 cm, which takes both rows (half duplex).
-import { S3Radio, WsPort, pllActual, PROFILES, ncoFor, qoRefuse, QO_SHIFT_HZ } from "./iqs.js";
+import { S3Radio, WsPort, pllActual, PROFILES, ncoFor, qoRefuse, qoAmpRefuse, QO_AMP_MAX, QO_SHIFT_HZ } from "./iqs.js";
 import { Spectrum, Demod, TxChain, TestTones, Resampler } from "./dsp.js";
 import { locToLatLon, latLonToLoc, distBearing } from "./geo.js";
 
@@ -85,6 +85,7 @@ function bandUi() {
   $("c3f").disabled = b.qo && $("txfollow").checked;
   qoRows();
   c3Up();
+  showAmpDbm();
   document.title = `NB ${b.name} transceiver`;
   $("title").textContent = `NB ${b.name} TRX`;
   fillPresets();
@@ -94,6 +95,10 @@ function setBand(key, quiet) {
   store.set("nb.band", key);
   const b = band(), f = b.def.toFixed(3);
   $("center").value = f; $("c3f").value = f;
+  if (b.qo && qoAmpRefuse(Number($("c3amp").value), !!st.c3?.c5)) {   // its spur on 2400.000 MHz
+    $("c3amp").value = QO_AMP_MAX[st.c3?.c5 ? "c5" : "c3"];
+    if (!quiet) log(`QO-100: AMP ${$("c3amp").value} at most (the spur on 2400.000 MHz); more power from an external PA`, "hint");
+  }
   bandUi();
   if (b.qo) qoMode(true);
   else setListen(b.def * 1e6);
@@ -977,20 +982,22 @@ $("autoconn").onclick = async () => {
 // The C3's carrier at its connector against AMP (tinySA, 2026-11-10, tools/c3_power.py; ±2 dB), interpolated in log AMP
 const AMP_DBM = [[1, -35.5], [2, -31.0], [3, -27.0], [5, -23.0], [10, -17.0], [20, -11.0], [30, -7.5], [50, -3.5],
                  [100, 2.5], [150, 5.5], [200, 7.5], [300, 10.5], [400, 12.5], [480, 12.5]];
-function ampDbm(amp) {
+// The C5's (tinySA, 2400.300 MHz, 2026-12-14; AMP 30 and 100 the same at 2320.050 on 2026-12-10; ±1 dB, above 300 not measured)
+const AMP_DBM_C5 = [[1, -35.6], [10, -15.6], [30, -5.1], [100, 7.4], [300, 15.9]];
+function ampDbm(amp, table = AMP_DBM) {
   const a = Math.max(1, Math.min(480, amp));
-  for (let k = 1; k < AMP_DBM.length; k++) {
-    const [a0, p0] = AMP_DBM[k - 1], [a1, p1] = AMP_DBM[k];
+  for (let k = 1; k < table.length; k++) {
+    const [a0, p0] = table[k - 1], [a1, p1] = table[k];
     if (a <= a1) return p0 + (p1 - p0) * Math.log(a / a0) / Math.log(a1 / a0);
   }
-  return AMP_DBM.at(-1)[1];
+  return table.at(-1)[1];
 }
 function showAmpDbm() {
-  if (st.c3?.c5) { $("c3dbm").textContent = "(C5: not measured yet)"; $("c3dbmnote").style.display = "none"; return; }
-  $("c3dbmnote").style.display = "";
-  const a = Number($("c3amp").value), p = ampDbm(a), mw = 10 ** (p / 10);
+  const c5 = !!st.c3?.c5, a = Number($("c3amp").value), p = ampDbm(a, c5 ? AMP_DBM_C5 : AMP_DBM), mw = 10 ** (p / 10);
+  $("c3dbmnote").textContent = `dBm at the ${c5 ? "C5" : "C3"}'s connector, measured`;
   $("c3dbm").textContent = `≈ ${p >= 0 ? "+" : "−"}${Math.abs(p).toFixed(1)} dBm (${mw >= 1 ? mw.toFixed(1) + " mW" : (mw * 1000).toFixed(mw < 0.01 ? 1 : 0) + " µW"})` +
-    (a > 150 ? ", compressed" : "");
+    (c5 && a > 300 ? ", not measured" : !c5 && a > 150 ? ", compressed" : "") +
+    (band().qo && qoAmpRefuse(a, c5) ? `, QO-100: at most ${QO_AMP_MAX[c5 ? "c5" : "c3"]}` : "");
 }
 $("c3amp").addEventListener("input", showAmpDbm);
 showAmpDbm();
@@ -1014,7 +1021,9 @@ const c3Nco = () => ncoFor(Number(c3Fnom()) * 1e6, band().qo);
 function qoWhy(bw = 0) {
   if (!band().qo) return "";
   const f = Number($("c3f").value) * 1e6 - txShow(), why = qoRefuse(f, f + bw);
-  return why && `QO-100: uplink ${(f / 1e6).toFixed(6)} MHz${bw ? ` + ${bw} Hz` : ""} is ${why}`;
+  if (why) return `QO-100: uplink ${(f / 1e6).toFixed(6)} MHz${bw ? ` + ${bw} Hz` : ""} is ${why}`;
+  const amp = qoAmpRefuse(Math.round(Number($("c3amp").value)), !!st.c3?.c5);
+  return amp && `QO-100: ${amp}`;
 }
 /** False (and says why) when the row's F may not go to the QO-100 uplink. */
 function qoOk(bw = 0) {

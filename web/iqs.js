@@ -39,6 +39,16 @@ export function qoRefuse(f0, f1 = f0) {
   if (f1 > 2400.245e6 && f0 < 2400.255e6) return "on the PSK beacon's slot 2400.245-2400.255 MHz (10489.750 down)";
   return "";
 }
+/** The highest AMP on the QO-100 uplink. Both chips put a spur on 2400.000 MHz (the lower beacon's spot) whatever F and the LO,
+ *  growing about twice as fast as the carrier (tinySA, F 2400.300, 2026-12-14): the C3 -48 dBc at AMP 20 (-30 at 100), the C5
+ *  -50 dBc at AMP 30 (-44.5 at 100). More power comes from an external PA. */
+export const QO_AMP_MAX = { c3: 20, c5: 30 };
+/** Why AMP amp may not go to the QO-100 uplink from the C3 (c5 false) or the C5, or "" when it may. */
+export function qoAmpRefuse(amp, c5) {
+  const max = QO_AMP_MAX[c5 ? "c5" : "c3"];
+  return amp > max ? `AMP ${amp} is above ${max} for the ${c5 ? "C5" : "C3"} (its spur on 2400.000 MHz, the lower beacon, ` +
+    `grows faster than the carrier; more power from an external PA)` : "";
+}
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);

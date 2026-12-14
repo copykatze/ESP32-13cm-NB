@@ -44,7 +44,12 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
   below the NB transponder (`CW SET NCO` = F − 2399.750 MHz, 255–745 kHz; 20 kHz again on 13 / 6 cm), so its LO leakage and the
   I/Q image fall outside it and Calibrate DC is hidden. F is refused outside 2400.005–2400.495 and on the PSK beacon's slot
   2400.245–2400.255 (SSB: F to F + 3 kHz); CW ON only warns (a beacon into a dummy load only). The downlink is heard on another
-  receiver; the S3 can listen to the uplink on the bench (preset 2400.050). First measure the 60 × 40 MHz = 2400.000 spur.
+  receiver; the S3 can listen to the uplink on the bench (preset 2400.050). **AMP at most 20 on the C3, 30 on the C5**
+  (refused above, set back to it when the band is chosen): both chips put a spur on 2400.000 MHz, the lower beacon's spot,
+  whatever F and the LO, and it grows about twice as fast as the carrier (tinySA, F 2400.300, 2026-12-14): C3 −48 dBc at
+  AMP 20 (−30 at AMP 100), C5 −50 dBc at AMP 30 (−44.5 at AMP 100). The power comes from an external linear PA. **The C5 is
+  the cleaner exciter** (spur 12–15 dB lower, LO leakage −45 dBc without calibration), half duplex: its receiver pauses while
+  it transmits.
 - **Connect S3 / Connect C3**: one board through the chooser; the page checks it (S3 `INFO`, C3 `CW` – `INFO` would switch a
   running beacon off) and refuses a swapped port.
 - **Presets**: the C3 test beacon, the whole beacon segment 2320.79–2320.99 MHz at 250 kS/s, and the 13 cm beacons of

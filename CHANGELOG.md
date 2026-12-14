@@ -24,6 +24,9 @@ version that was current when they came out.
   FT8web** (its CAT mode "NB page", in a panel or a window): this page sends it the receiver's audio and transmits for it. The C3 (or the C5) puts its LO at 2399.750 MHz, below
   the NB transponder (NCO 255–745 kHz), so its LO leakage and image stay outside it without Calibrate DC; F only in
   2400.005–2400.495 and off the PSK beacon's slot 2400.245–2400.255. The downlink is heard elsewhere.
+- **QO-100 AMP limit:** at most AMP 20 on the C3 and 30 on the C5 (refused above, set back when the band is chosen):
+  both put a spur on 2400.000 MHz, the lower beacon's spot, that grows faster than the carrier (−48 / −50 dBc there). The
+  C5 is the cleaner exciter. The TX row shows the C5's measured output in dBm too.
 - **GPS** correction from a 1 PPS on the S3 (needs the ESP-SDR fork's branch `nb-gps`, not tried on hardware yet).
 
 ## 0.4 – 2026-11-13

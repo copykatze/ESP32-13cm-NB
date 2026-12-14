@@ -68,6 +68,9 @@ Spurious: DAC images ±2 MHz −40 dBc, 2nd harmonic −46 dBc, LO leakage −21
 ## Open issues
 
 - A fixed spur at 2320.000 MHz (58 × 40 MHz, −34 dBc) while transmitting.
+- QO-100 uplink: a spur on 2400.000 MHz (the lower beacon's spot) while transmitting, on the C3 and the C5 alike, whatever F
+  and the LO; it grows about twice as fast as the carrier: C3 −30 dBc at AMP 100, −48 dBc at AMP 20; C5 −44.5 dBc at AMP 100,
+  −50 dBc at AMP 30. The page keeps AMP ≤ 20 (C3) / 30 (C5) on QO-100; the power has to come from an external PA.
 - DAC images at ±2 MHz need a filter or a faster DAC.
 - Absolute frequency: only as good as the TCXO (±0.5 ppm ≈ ±1.2 kHz).
 - GPS correction: the page has it (switch **GPS** in the S3 row: true frequencies shown, corrected ones sent to the S3 and
