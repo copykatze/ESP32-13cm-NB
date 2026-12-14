@@ -3,6 +3,11 @@
 [![Pages](https://github.com/ok1cdj/ESP32-13cm-NB/actions/workflows/pages.yml/badge.svg)](https://ok1cdj.github.io/ESP32-13cm-NB/)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Become%20a%20Supporter-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/ok1cdj)
 
+### ▶ Web app: **[ok1cdj.github.io/ESP32-13cm-NB](https://ok1cdj.github.io/ESP32-13cm-NB/)**
+
+Nothing to install: open it in Chrome or Edge on a computer, plug in the boards and press **Connect**; it flashes the
+firmware too. `?demo` runs it without boards. On Android through the NB TRX app ([Quick start](#quick-start)).
+
 Two ways to build it: **one ESP32-C5 for both 13 cm and 6 cm** (see [ESP32-C5](#esp32-c5-13--6-cm-on-one-board)), or the
 original 13 cm station (2320.0–2320.2 MHz, beacons at 2320.8–2321.0) built from two small
 ESP32-C3 / ESP32-S3 boards (ESP32-C3 SuperMini Plus, Waveshare ESP32-S3-Zero) on one 40 MHz TCXO: the **ESP32-C3 transmits** (I/Q DAC driven by the CPU, the trick of SP8ESA), the
