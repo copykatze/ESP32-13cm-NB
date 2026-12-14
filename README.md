@@ -80,7 +80,7 @@ Spurious: DAC images ±2 MHz −40 dBc, 2nd harmonic −46 dBc, LO leakage −21
 | ESP32-C3 SuperMini Plus (TX) and Waveshare ESP32-S3-Zero (RX), RF output to coax | in use |
 | [**TCXO 40 MHz board**](hw/tcxo-40m/README.md), one TCXO for both boards (outputs to XTAL_P of the C3 and the S3, a −46 dB test tap) | **built and working** |
 | [RX/TX antenna switch](hw/tr-switch/README.md) (HMC8038, interlock for the PA) | built, **small signal measured** (loss 1.6 dB, isolation TX→RX 51.7 dB), power tests pending |
-| ESP32-C5 (Waveshare C5-Zero, NiceMCU C5 Mini) on a 48 MHz TCXO, 13 + 6 cm on one board | on the bench, see [ESP32-C5](#esp32-c5-13--6-cm-on-one-board) |
+| ESP32-C5 (Waveshare C5-Zero, NiceMCU C5 Mini) on a [**TCXO 48 MHz board**](hw/tcxo-48m/README.md) (the 40 MHz board with a 48 MHz TCXO), 13 + 6 cm on one board | **built and working** with a NiceMCU C5 Mini; on the bench, see [ESP32-C5](#esp32-c5-13--6-cm-on-one-board) |
 | PA, LNA | not designed |
 
 Both boards come with Gerbers, BOM and pick & place for JLCPCB in `hw/*/vyroba/` (README in English and Czech,
@@ -113,7 +113,7 @@ it takes both the RX and the TX rows, and the **band** selector switches between
   ≈ +4 dBm at 5760 MHz.
 - **Half duplex**: a transmission stops the stream, it comes back afterwards. No DC calibration through a second board.
 - **Boards**: Waveshare ESP32-C5-Zero (RF switch on GPIO 26, the flasher's image) and NiceMCU ESP32-C5 Mini
-  (`C5NB_ANT_GPIO=-1 c5nb/build.sh PORT`), 48 MHz reference (a TCXO for NB).
+  (`C5NB_ANT_GPIO=-1 c5nb/build.sh PORT`), 48 MHz reference: the [TCXO 48 MHz board](hw/tcxo-48m/README.md) for NB.
 - **Open**: a weak comb of lines every 3906 Hz from the C5 itself, a leak of about −85 dBm into the receiver on the bench
   (USB ground), sensitivity not measured, 6 cm not yet tried on the air.
 
