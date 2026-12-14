@@ -4,11 +4,11 @@ The web page of this repository (`web/`) on an Android phone or tablet: Chrome o
 cannot claim CDC-ACM devices there (Android binds its own driver; the same wall as the QDX in FT8web), but an app may claim
 them through the USB host API. This app does, for the ESP32-S3 receiver and the ESP32-C3 transmitter (both 303a:1001,
 told apart by asking `CAPS`), and serves the page with them on **http://localhost:8080** exactly as `tools/web_bridge.py`
-does on the PC: `/bridge.json`, WebSocket `/serial/s3` and `/serial/c3`. The page needs no change; localhost is a secure
+does on the PC: `/bridge.json`, WebSocket `/serial/s3` and `/serial/c3` (and `/serial/c5` for an ESP32-C5, bridge version 2). The page needs no change; localhost is a secure
 context, so the microphone and the audio worklets work. No network is needed.
 
-Use: both boards on a USB OTG hub (better a powered one: two ESP32 and the TCXO board), open **NB TRX**, allow USB for each
-board (plugging a board in also opens the app), the bridge starts by itself, then **Open in Chrome** → Auto connect.
+Use: both boards on a USB OTG hub (or one ESP32-C5 directly on OTG) (better a powered one: two ESP32 and the TCXO board), open **NB TRX**, allow USB for each
+board (plugging a board in also opens the app), the bridge starts by itself, then **Open in Chrome** → Connect.
 The bridge runs as a foreground service (notification) while Chrome is in front.
 
 **The page comes from the web**: on every request the app takes the file from the hosted page

@@ -1,7 +1,8 @@
 # NB 13 cm transceiver – web page
 
 Receive on the ESP32-S3 with the ESP-SDR firmware (IQS stream): spectrum, frequency axis, waterfall, CW / USB audio. Transmit
-on the ESP32-C3: USB from the microphone, a file or test tones, and its CW beacon (ESP32-DATV-SA, branch `cw-beacon`). Works offline: everything is served from this computer.
+on the ESP32-C3: USB from the microphone, a file or test tones, and its CW beacon (ESP32-DATV-SA, branch `cw-beacon`). Or both
+on one ESP32-C5 (`c5nb/`, 13 and 6 cm, half duplex). Works offline: everything is served from this computer.
 
 ```sh
 tools/nb_rx.sh                       # bridge + browser on http://localhost:8080 (Ctrl-C ends the bridge)
@@ -19,10 +20,13 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
 | http://localhost:8080/?webserial | Web Serial (Chrome / Edge; the browser asks for the port) |
 | http://localhost:8080/?demo | no board: a synthetic keyed tone, to check the page and the audio |
 
-- **Auto connect**: Web Serial gives the page no device path or serial number and both boards are 303A:1001, but Chrome keeps
+- **Connect**: finds the C5, or the S3 and the C3. Web Serial gives the page no device path or serial number and both boards are 303A:1001, but Chrome keeps
   the ports this page was once allowed. Each is asked `CAPS`: the S3 answers `CAPS …`, the C3 `ERR ? (commands: …)` (its
   beacon pauses for 5 s, it is not switched off). The chooser comes only for a board still missing; once both ports are
   allowed, one click connects both (bench: 0.9 s). Through the bridge the ports are known by MAC.
+- **ESP32-C5** (`c5nb`): one port takes both the S3 row (RX) and the C3 row (TX). Half duplex: a TX command stops the
+  stream, it comes back 0.6 s after a setting or after the transmission ends. Rate 62.5 kS/s, manual gain 0–89 (no AGC on the
+  C5), no Calibrate DC. **Band** 13 / 6 cm sets the presets and the defaults; 6 cm only on the C5.
 - **Connect S3 / Connect C3**: one board through the chooser; the page checks it (S3 `INFO`, C3 `CW` – `INFO` would switch a
   running beacon off) and refuses a swapped port.
 - **Presets**: the C3 test beacon, the whole beacon segment 2320.79–2320.99 MHz at 250 kS/s, and the 13 cm beacons of
@@ -38,8 +42,15 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
 - **Start / Stop** (one button, Stop while the stream runs): the S3's LO 4 MHz below the centre (mode 2), the PLL's rounding computed → exact frequencies on the shared TCXO.
   A new centre, rate or gain on a running stream restarts it (bench: 23–39 ms). The firmware's in-stream retune
   (`T <MHz> <kHz>`) is not used: a kHz-only retune left the LO where it was although `IQSEND` counted it.
-- **Tuning**: click the spectrum or the waterfall (snaps to the strongest bin within ±5 px), wheel over the waterfall 10 Hz
-  (Shift 100 Hz), or the listen field. Zoom around the listen frequency; the axis between spectrum and waterfall in MHz.
+- **Tuning**: drag the spectrum or the waterfall sideways (finger or mouse; the spectrum follows it and the listen frequency
+  stays in the middle of the view, as on a WebSDR; the waterfall's history moves with it), tap or click a place (CW: snaps to
+  the strongest bin within ±5 px, ±20 px for a finger), wheel over the waterfall 10 Hz (Shift 100 Hz), or the listen field.
+  Vertical swipes scroll the page. Zoom around the listen frequency; the axis between spectrum and waterfall in MHz.
+- **Record**: the I/Q of the running stream for N seconds, saved as `name_n_board_gGAIN.cf32` + `.json` (as
+  `tools/iqs_record.py`), e.g. on a phone in the field; analyse at home with `tools/ab_compare.py` or `cw_analyze.py`.
+- **GPS** (S3 row, shown when the S3 reports a PPS): the S3 with the ESP-SDR fork's branch `nb-gps` measures the shared TCXO
+  against a GPS 1 PPS; the page shows true frequencies and sends the S3 and the C3 corrected ones, keeps the last good value
+  without a fix. Not tried on hardware yet.
 - **RX mode CW / USB**: shift to 0 Hz, decimation to 7812.5 Hz, a complex band pass (the other sideband rejected, >100 dB in
   the test), AGC; audio through an AudioWorklet. CW: ±width/2 around the listen frequency, heard at the pitch; the click
   snaps to the strongest bin. USB: the listen frequency is the suppressed carrier, the filter passes 300–2400 / 300–2700 /
@@ -55,8 +66,9 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
 
 - **TX (USB through the C3, `SSB ON`)**: source microphone, audio file (WAV …), one tone or two tones; **TX on** toggles,
   **PTT (hold)** transmits while held, and so does the **Tab** key (held; it no longer moves the focus on this page). The page makes the analytic USB signal at the C3's rate (50 kS/s): microphone and file
-  through `TxChain` (AudioContext at 50 kHz, decimation to 10 kHz, complex band pass 300–2700 Hz, AGC up to +20 dB with the
-  peak at 0.9, interpolation back), tones directly; int16 I, Q to the C3, paced by its fill reports (ring kept near 4000
+  through `TxChain` (AudioContext at 50 kHz, decimation to 10 kHz, complex band pass 300–2700 Hz, a leveler up to +20 dB with
+  a noise gate, then **COMP** 0–15 dB: an envelope (RF) clipper with band passes, and a 3 ms look-ahead limiter keeping the
+  peak at 0.9; interpolation back), tones directly; int16 I, Q to the C3, paced by its fill reports (ring kept near 4000
   pairs = 80 ms; the microphone drops a chunk when the ring runs full and adds silence when it runs low). Stopping the stream
   is the PTT: the C3 goes off 0.5 s after the last data. F and AMP are the C3 row's (AMP ≤ 50–100 for linear SSB).
   Bench 2026-11-10: tone 1 kHz at F + 995 Hz on the S3 in USB mode, no underrun while transmitting; two tones equal.
@@ -64,10 +76,10 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
 
 - **CW (row CW)**: a text sent once in Morse by the C3 (`CW SEND`, firmware cw-beacon 9dff5f6 or later) at F, AMP and
   WPM; Enter sends, the button waits for `CW SENT`, CW OFF stops it, a running beacon starts again afterwards.
-- **Firmware (row FW)**: **Flash C3 (TX)** / **Flash S3 (RX)** write the images in `fw/c3`, `fw/s3` through ESP Web Tools
+- **Firmware (row FW)**: **Flash C3 (TX)** / **Flash S3 (RX)** / **Flash C5** write the images in `fw/c3`, `fw/s3`, `fw/c5` through ESP Web Tools
   (`vendor/esp-web-tools`, 10.5.2, Apache-2.0, served from here: works offline). The dialog offers to erase the flash
   first (the C3 then forgets its NVS settings). Disconnect the board on the page before flashing. `tools/fw_bundle.sh`
-  refreshes the images from the C3 build and the ESP-SDR release zip. On Linux the user needs access to the port
+  refreshes the images from the C3 build and the ESP-SDR release zip, `c5nb/build.sh --web web/fw/c5` the C5's. On Linux the user needs access to the port
   (group `uucp` or `dialout`).
 
 `iqs.js` (protocol, no DOM) and `dsp.js` (FFT, demodulator, TX chain) are shared by the page and the Node tests.
