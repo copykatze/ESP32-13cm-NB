@@ -36,7 +36,9 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
   **Window**, CAT mode "NB page" there: this page is its radio over `postMessage` (protocol v1, FT8web's `nb-page-plan.md`):
   the receiver's USB audio at 12 kHz goes to FT8web, its dial tunes the listen frequency (and the transmitter), its
   transmissions (audio at 50 kHz) go through the SSB path to the C3 with every check of the TX row (callsign, bandplan), and it
-  gets told why when one is refused. Only FT8web's own origins are listened to. FT8web has to stay visible.
+  gets told why when one is refused. Only FT8web's own origins are listened to. FT8web has to stay visible. The panel is
+  remembered: it opens by itself with op FT8 and closes with another op. FT8web may also open this page (its "Open NB page").
+  A dial from FT8web switches the band here (the QO-100 downlink: profile QO-100, op FT8).
   No beacon (CW ON) here. Until the RTL-SDR receiver is in the page the S3 / C5 hears the uplink on the bench, shown as the
   downlink. The transmitter's LO goes to 2399.750 MHz,
   below the NB transponder (`CW SET NCO` = F − 2399.750 MHz, 255–745 kHz; 20 kHz again on 13 / 6 cm), so its LO leakage and the

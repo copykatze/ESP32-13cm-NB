@@ -106,6 +106,7 @@ function qoRows() {
   $("rowcw").style.display = !qo || m === "cw" ? "" : "none";
   $("rowssb").style.display = !qo || m === "ssb" ? "" : "none";
   $("rowft8").style.display = qo && m === "ft8" ? "" : "none";
+  if (st.ready) ft8PanelAuto();                           // after the page's set-up (the bridge is defined further down)
 }
 /** A QO-100 op mode: the receiver's mode and filter, its segment (centre and listen), the rows. */
 function qoMode(quiet) {
@@ -1312,17 +1313,34 @@ window.addEventListener("message", (e) => {
   else if (m.type === "tx") ft8Tx(m);
   else if (m.type === "stop") { if (st.tx?.pcmTx) stopTx(); }
 });
-$("ft8panel").onclick = () => {
-  const box = $("ft8box"), open = box.style.display !== "none";
-  if (open) { box.style.display = "none"; $("ft8frame").src = "about:blank"; ft8Close("panel closed"); $("ft8panel").classList.remove("on"); return; }
+// The panel is remembered (nb.ft8panel): it opens by itself with op FT8 (QO-100), and closes when the op changes.
+const ft8PanelShown = () => $("ft8box").style.display !== "none";
+function ft8PanelOpen() {
   ft8Close("connecting…");
   st.ft8 = { win: null, origin: null };
   $("ft8frame").src = $("ft8src").value;
-  box.style.display = ""; $("ft8panel").classList.add("on");
+  $("ft8box").style.display = ""; $("ft8panel").classList.add("on");
   $("ft8info").textContent = "FT8web: loading… (CAT mode \"NB page\" in its settings)";
+}
+function ft8PanelClose(why) {
+  $("ft8box").style.display = "none"; $("ft8frame").src = "about:blank"; $("ft8panel").classList.remove("on");
+  ft8Close(why);
+}
+/** With op FT8 (QO-100) shown: the remembered panel opens; without it the panel closes (the choice stays remembered). */
+function ft8PanelAuto() {
+  const ft8 = band().qo && $("qomode").value === "ft8";
+  if (ft8 && store.get("nb.ft8panel") === "1" && !ft8PanelShown()) ft8PanelOpen();
+  else if (!ft8 && ft8PanelShown()) ft8PanelClose("panel closed (op is not FT8)");
+}
+$("ft8panel").onclick = () => {
+  if (ft8PanelShown()) { store.set("nb.ft8panel", "0"); ft8PanelClose("panel closed"); return; }
+  store.set("nb.ft8panel", "1");
+  ft8PanelOpen();
 };
+$("ft8src").addEventListener("change", () => { if (ft8PanelShown()) ft8PanelOpen(); });   // another FT8web: reload the panel
 $("ft8win").onclick = () => {
-  if ($("ft8box").style.display !== "none") $("ft8panel").click();
+  store.set("nb.ft8panel", "0");
+  if (ft8PanelShown()) ft8PanelClose("panel closed");
   ft8Close("connecting…");
   const w = window.open($("ft8src").value, "ft8web");
   if (!w) { log("FT8web: the browser blocked the window", "err"); return; }
@@ -1553,6 +1571,8 @@ if (new URLSearchParams(location.search).has("demo")) {
 }
 
 setBand(BANDS[store.get("nb.band")] ? store.get("nb.band") : "13", true);
+st.ready = true;
+ft8PanelAuto();
 boardUi();
 
 window.nb = st;                        // for debugging from the console
