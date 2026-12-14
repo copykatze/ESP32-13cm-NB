@@ -1248,9 +1248,23 @@ function ft8Rx(a) {
   b.rxSent = (b.rxSent || 0) + pcm.length;
   ft8Send({ type: "rx", pcm, t0: Date.now() - pcm.length / FT8_FS * 1000 }, [pcm.buffer]);
 }
+/** FT8web's dial: the band follows it (the QO-100 downlink -> profile QO-100, op FT8), then the listen frequency. */
 function ft8Tune(hz) {
+  const mhz = hz / 1e6, b = st.ft8;
+  const want = mhz >= 10489.4 && mhz <= 10490.1 ? "qo"
+    : Object.keys(BANDS).find((k) => !BANDS[k].qo && mhz >= BANDS[k].fMin && mhz <= BANDS[k].fMax);
+  if (!want) {
+    if (b.badTune !== hz) log(`FT8web: ${mhz.toFixed(6)} MHz is outside this page's bands (13 cm, 6 cm, QO-100 10489.5-10490)`, "err");
+    b.badTune = hz;
+    return;
+  }
+  b.badTune = 0;
+  if ($("band").value !== want) {
+    if (want === "qo") { $("qomode").value = "ft8"; store.set("nb.qomode", "ft8"); }
+    setBand(want, true);
+    log(`FT8web: band ${BANDS[want].name}${want === "qo" ? ", op FT8" : ""}`);
+  } else if (want === "qo" && $("qomode").value !== "ft8") { $("qomode").value = "ft8"; store.set("nb.qomode", "ft8"); qoRows(); }
   const rf = hz - rxShow();
-  if (!(rf > 0)) return;
   if ($("mode").value !== "usb") { $("mode").value = "usb"; fillFilters(); $("bw").value = "200-3000"; if (st.demod) { const o = demodOptions(); st.demod.setMode(o.mode, o); } }
   setListen(rf);
   if (!band().qo || !$("txfollow").checked) { $("c3f").value = (hz / 1e6).toFixed(6); c3Up(); applyHint(); }
