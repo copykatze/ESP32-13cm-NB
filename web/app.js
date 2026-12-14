@@ -86,6 +86,7 @@ function bandUi() {
   qoRows();
   c3Up();
   showAmpDbm();
+  calHint();
   document.title = `NB ${b.name} transceiver`;
   $("title").textContent = `NB ${b.name} TRX`;
   fillPresets();
@@ -373,7 +374,7 @@ function streamUi(on) {
 // The C3's DC correction is lost at every reset of the C3 (its PHY calibrates anew at start): with both boards up and the
 // stream running, ask for Calibrate DC until it has run on this connection of the C3.
 function calHint() {
-  const need = !!(st.s3?.streaming && st.c3 && !st.c3.c5 && !st.c3.calDone && !st.calRunning);
+  const need = !!(st.s3?.streaming && st.c3 && !st.c3.c5 && !st.c3.calDone && !st.calRunning && !band().qo);   // QO-100: LO outside
   $("dccal").classList.toggle("hint", need);
   if (need && !st.c3.calHinted) {
     st.c3.calHinted = true;
@@ -1314,6 +1315,9 @@ function ft8Tx(m) {
     ft8Send({ type: "tx-done", ...(id !== undefined ? { id } : {}), ok, ...(why ? { why } : {}), lateMs });
   };
   if (!(m.pcm instanceof Float32Array) || m.fs !== FT8_TX_FS) return done(false, `audio at ${FT8_TX_FS} S/s expected`);
+  // FT8 is 12.64 s, FT4 5.04 s and FT8web sends all of it: shorter audio was made at another rate (12 kHz is 4.2 times short)
+  if (m.pcm.length < 4.5 * FT8_TX_FS)
+    return done(false, `audio of ${(m.pcm.length / FT8_TX_FS).toFixed(2)} s at ${FT8_TX_FS} S/s, shorter than FT4's 5.04 s: made at another rate?`);
   if (!st.c3) return done(false, "no transmitter connected in the NB page");
   if (st.tx?.pcmTx) { st.tx.err = "superseded"; stopTx(); }   // the last one began late and still runs: this slot's wins
   if (st.tx) return done(false, "the NB page is transmitting already");
