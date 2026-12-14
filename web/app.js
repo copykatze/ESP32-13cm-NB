@@ -105,8 +105,8 @@ function qoRows() {
   const qo = band().qo, m = $("qomode").value;
   $("rowcw").style.display = !qo || m === "cw" ? "" : "none";
   $("rowssb").style.display = !qo || m === "ssb" ? "" : "none";
-  $("rowft8").style.display = qo && m === "ft8" ? "" : "none";
-  if (st.ready) ft8PanelAuto();                           // after the page's set-up (the bridge is defined further down)
+  // the FT8 row also while FT8web is in the panel or connected (its dial may move the band: 13 / 6 cm)
+  $("rowft8").style.display = (qo && m === "ft8") || $("ft8box").style.display !== "none" || st.ft8?.origin ? "" : "none";
 }
 /** A QO-100 op mode: the receiver's mode and filter, its segment (centre and listen), the rows. */
 function qoMode(quiet) {
@@ -120,7 +120,7 @@ function qoMode(quiet) {
   if (!quiet) applyCenter();
 }
 $("qomode").value = QO_MODES[store.get("nb.qomode")] ? store.get("nb.qomode") : "cw";
-$("qomode").onchange = () => qoMode();
+$("qomode").onchange = () => { qoMode(); ft8PanelAuto(); };
 /** QO-100: the uplink the transmitter goes to, beside F. */
 function c3Up() {
   if (band().qo) $("c3up").textContent = `↑ ${((Number($("c3f").value) * 1e6 - txShow()) / 1e6).toFixed(6)}`;
@@ -129,6 +129,7 @@ $("txfollow").onchange = () => { $("c3f").disabled = band().qo && $("txfollow").
 $("band").onchange = () => {
   if ($("band").value === "6" && st.s3 && !st.c3?.c5) log("6 cm needs the C5: the S3 and the C3 stop at 2.5 GHz", "err");
   setBand($("band").value);
+  ft8PanelAuto();
 };
 
 /* ------------------------------------------------------------ S3 */
@@ -1247,6 +1248,7 @@ function ft8Close(why) {
   if (st.tx?.pcmTx) stopTx();
   st.ft8 = null;
   $("ft8info").textContent = `FT8web: ${why}`;
+  qoRows();
 }
 /** The receiver's audio for FT8web: resampled to 12 kHz, about 100 ms per message. */
 function ft8Rx(a) {
@@ -1264,11 +1266,16 @@ function ft8Rx(a) {
 /** FT8web's dial: the band follows it (the QO-100 downlink -> profile QO-100, op FT8), then the listen frequency. */
 function ft8Tune(hz) {
   const mhz = hz / 1e6, b = st.ft8;
-  const want = mhz >= 10489.4 && mhz <= 10490.1 ? "qo"
+  const uplink = mhz >= 2400 && mhz <= 2400.5;            // inside 13 cm, but QO-100's uplink: the dial has to be the downlink
+  const want = uplink ? null : mhz >= 10489.4 && mhz <= 10490.1 ? "qo"
     : Object.keys(BANDS).find((k) => !BANDS[k].qo && mhz >= BANDS[k].fMin && mhz <= BANDS[k].fMax);
   if (!want) {
-    if (b.badTune !== hz) log(`FT8web: ${mhz.toFixed(6)} MHz is outside this page's bands (13 cm, 6 cm, QO-100 10489.5-10490)`, "err");
+    const why = uplink ? `${mhz.toFixed(6)} MHz is QO-100's uplink: dial the downlink (10489.5-10490, uplink + 8089.5 MHz)`
+      : `${mhz.toFixed(6)} MHz is outside this page's bands (13 cm, 6 cm, QO-100 10489.5-10490)`;
+    if (b.badTune !== hz) log(`FT8web: ${why}`, "err");
     b.badTune = hz;
+    ft8Send({ type: "error", why });
+    ft8Status();                                          // FT8web takes the page's dial back
     return;
   }
   b.badTune = 0;
@@ -1286,17 +1293,20 @@ function ft8Tune(hz) {
     $("center").value = (hz / 1e6).toFixed(3);
     applyCenter();
   }
+  ft8Status();                                            // FT8web holds its dial until a status confirms it
 }
 function ft8Tx(m) {
   const b = st.ft8;
   b.txs = (b.txs || 0) + 1;
+  const id = m.id;                                         // returned in its tx-done (FT8web matches them)
   const done = (ok, why, lateMs = 0) => {
     if (ok) b.txOk = (b.txOk || 0) + 1;
-    else log(`FT8web TX not sent: ${why}`, "err");
-    ft8Send({ type: "tx-done", ok, ...(why ? { why } : {}), lateMs });
+    else if (why !== "superseded") log(`FT8web TX not sent: ${why}`, "err");
+    ft8Send({ type: "tx-done", ...(id !== undefined ? { id } : {}), ok, ...(why ? { why } : {}), lateMs });
   };
   if (!(m.pcm instanceof Float32Array) || m.fs !== FT8_TX_FS) return done(false, `audio at ${FT8_TX_FS} S/s expected`);
   if (!st.c3) return done(false, "no transmitter connected in the NB page");
+  if (st.tx?.pcmTx) { st.tx.err = "superseded"; stopTx(); }   // the last one began late and still runs: this slot's wins
   if (st.tx) return done(false, "the NB page is transmitting already");
   if (!station().call) return done(false, "no callsign set in the NB page");
   const why = qoWhy(3000);
@@ -1315,6 +1325,7 @@ window.addEventListener("message", (e) => {
       st.ft8 = { ...(st.ft8 || {}), win: e.source, origin: e.origin };
       st.ft8.timer = setInterval(ft8Status, 1000);
       log(`FT8web connected (${e.origin}${m.ver ? `, v${m.ver}` : ""})`, "ok");
+      qoRows();
     }
     $("ft8info").textContent = `FT8web: connected (${new URL(e.origin).host})`;
     ft8Send({ type: "hello-ack", page: "nb", ver: 1, band: $("band").value, rxFs: FT8_FS });
@@ -1339,8 +1350,10 @@ function ft8PanelClose(why) {
   $("ft8box").style.display = "none"; $("ft8frame").src = "about:blank"; $("ft8panel").classList.remove("on");
   ft8Close(why);
 }
-/** With op FT8 (QO-100) shown: the remembered panel opens; without it the panel closes (the choice stays remembered). */
+/** The user's op / band choice: with op FT8 (QO-100) the remembered panel opens, with another op it closes (the choice stays
+ *  remembered). Not on FT8web's own dial (that would unload the FT8web that sent it), not while FT8web is in a window. */
 function ft8PanelAuto() {
+  if (st.ft8?.origin && st.ft8.win !== $("ft8frame").contentWindow) return;   // FT8web connected through a window: leave it
   const ft8 = band().qo && $("qomode").value === "ft8";
   if (ft8 && store.get("nb.ft8panel") === "1" && !ft8PanelShown()) ft8PanelOpen();
   else if (!ft8 && ft8PanelShown()) ft8PanelClose("panel closed (op is not FT8)");
