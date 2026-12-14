@@ -25,6 +25,19 @@ export function tuning(centerHz, prof = PROFILES.s3) {
   return { mhz: Math.floor(loKhz / 1000), fofsKhz: loKhz % 1000, centerHz: pllActual(loKhz * 1e3, prof) + prof.ringHz / 4 };
 }
 
+/** The transmitter's NCO (carrier - LO, Hz; the C3 and the C5 take CW SET NCO). On the QO-100 NB uplink (2400.000-2400.500 MHz)
+ *  the LO goes below the transponder, LO = QO_LO_HZ: the LO leakage (no DC calibration without the S3) and the I/Q image
+ *  (LO - NCO) then fall outside it, and the NCO stays 250-750 kHz (the firmware takes up to 900 kHz). Elsewhere 20 kHz as ever. */
+export const QO_LO_HZ = 2399.75e6, NCO_DEFAULT = 20000;
+export function ncoFor(fHz, qo) { return qo ? Math.round(fHz - QO_LO_HZ) : NCO_DEFAULT; }
+/** Why an emission from f0 to f1 (Hz) may not go to the QO-100 NB uplink, or "" when it may: the beacons' slots are left free
+ *  (10489.500-.505 and 10489.995-10490.000 at the edges, the PSK beacon 10489.745-.755 = uplink 2400.245-2400.255). */
+export function qoRefuse(f0, f1 = f0) {
+  if (f0 < 2400.005e6 || f1 > 2400.495e6) return "outside 2400.005-2400.495 MHz (the transponder less its beacons' edges)";
+  if (f1 > 2400.245e6 && f0 < 2400.255e6) return "on the PSK beacon's slot 2400.245-2400.255 MHz (10489.750 down)";
+  return "";
+}
+
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {

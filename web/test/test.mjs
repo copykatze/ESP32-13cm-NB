@@ -1,7 +1,7 @@
 // Node tests of the page's protocol and DSP modules.
 //   node web/test/test.mjs [recording.cf32]     (default build/rx/iqs_cw.cf32: the C3 CW beacon recorded by tools/iqs_record.py)
 import { readFileSync } from "node:fs";
-import { IqsParser, crc32, tuning, pllActual, PROFILES } from "../iqs.js";
+import { IqsParser, crc32, tuning, pllActual, PROFILES, ncoFor, qoRefuse, QO_LO_HZ } from "../iqs.js";
 import { Spectrum, CwDemod, Demod, Fft, TxChain, TestTones } from "../dsp.js";
 import { locToLatLon, latLonToLoc, distBearing } from "../geo.js";
 
@@ -254,6 +254,16 @@ check(e3 < 0.05 * demod2.level, `2 kHz off: level ${(e3 / demod2.level).toExpone
   const bj = JSON.parse(readFileSync(new URL("../beacons.json", import.meta.url)));
   const inSegment = (f) => (f >= 2320.8 && f <= 2321) || (f >= 5760 && f <= 5761);   // 13 cm, 6 cm (OK beacons near 5760.0)
   check(bj.beacons.every((b) => locToLatLon(b.loc) && inSegment(b.mhz)), `beacons.json: ${bj.beacons.length} beacons (13 cm ${bj.beacons.filter((b) => b.mhz < 3000).length}, 6 cm ${bj.beacons.filter((b) => b.mhz > 3000).length}), valid locators and frequencies`);
+}
+
+// QO-100 uplink: the LO below the transponder, NCO within the firmware's 900 kHz; the beacons' slots refused
+{
+  const n0 = ncoFor(2400.005e6, true), n1 = ncoFor(2400.495e6, true);
+  check(n0 === 255000 && n1 === 745000 && QO_LO_HZ < 2400e6 && QO_LO_HZ - n0 < 2400e6 && ncoFor(2320.05e6, false) === 20000,
+        `QO-100 NCO ${n0}..${n1} Hz, LO ${QO_LO_HZ / 1e6} MHz, image down to ${(QO_LO_HZ - n1) / 1e6} MHz; 13 cm NCO 20000`);
+  check(!qoRefuse(2400.050e6, 2400.053e6) && !qoRefuse(2400.3e6) && qoRefuse(2400.002e6) && qoRefuse(2400.494e6, 2400.497e6) &&
+        qoRefuse(2400.243e6, 2400.246e6) && qoRefuse(2400.250e6) && !qoRefuse(2400.2555e6, 2400.2585e6),
+        "QO-100 bandplan guard: 2400.050 and 2400.300 ok; edges, the PSK beacon's slot refused");
 }
 
 console.log(fails ? `${fails} FAILED` : "all passed");

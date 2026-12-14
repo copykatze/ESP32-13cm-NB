@@ -92,7 +92,7 @@
     <span class="stat" id="s3info">not connected</span>
     <label id="gpsl" style="display:none" title="GPS 1 PPS on the S3 (ESP-SDR fork, branch nb-gps): the S3 measures the shared TCXO against the PPS; the page shows true frequencies and gives the S3 and the C3 corrected ones"><input type="checkbox" id="gpscorr" checked> GPS</label>
     <span class="stat" id="gpsinfo"></span>
-    <label title="6 cm: the C5 only">band <select id="band"><option value="13">13 cm</option><option value="6">6 cm</option></select></label>
+    <label title="6 cm: the C5 only. QO-100 uplink: the transmitter's LO below the transponder, the beacons' slots refused; the downlink is heard elsewhere">band <select id="band"><option value="13">13 cm</option><option value="6">6 cm</option><option value="qo">QO-100 ↑</option></select></label>
     <label>preset <select id="preset">
       <option value="">—</option>
       <optgroup id="bandpresets" label="presets"></optgroup>

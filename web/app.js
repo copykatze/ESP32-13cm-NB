@@ -1,6 +1,6 @@
 // The page: S3 receiver (spectrum, waterfall, CW audio) and C3 beacon control, through tools/web_bridge.py or Web Serial;
 // or the ESP32-C5 NB transceiver (c5nb) on one port, 13 cm and 6 cm, which takes both rows (half duplex).
-import { S3Radio, WsPort, pllActual, PROFILES } from "./iqs.js";
+import { S3Radio, WsPort, pllActual, PROFILES, ncoFor, qoRefuse } from "./iqs.js";
 import { Spectrum, Demod, TxChain, TestTones } from "./dsp.js";
 import { locToLatLon, latLonToLoc, distBearing } from "./geo.js";
 
@@ -59,10 +59,15 @@ const BANDS = {
         presets: [["2320.050,2320.050,256", "test beacon 2320.050"], ["2320.890,2320.804,64", "beacon segment 2320.79–2320.99 (250 kS/s)"]] },
   6: { name: "6 cm", fMin: 5650, fMax: 5850, def: 5760.05,
        presets: [["5760.050,5760.050,256", "test beacon 5760.050"], ["5760.900,5760.900,256", "beacon segment, centre 5760.900"]] },
+  // QO-100 NB uplink: the transmitter's LO below the transponder (ncoFor), the beacons' slots refused (qoRefuse); the downlink is
+  // heard elsewhere (an RTL-SDR on the LNB); the receiver here can listen to the uplink on the bench
+  qo: { name: "QO-100 uplink", fMin: 2400, fMax: 2400.5, def: 2400.05, qo: true,
+        presets: [["2400.050,2400.050,256", "uplink 2400.050 (bench: the S3 hears the C3)"]] },
 };
 const band = () => BANDS[$("band").value] || BANDS[13];
 function bandUi() {
   const b = band();
+  $("dccal").style.display = st.c3?.c5 || b.qo ? "none" : "";
   document.title = `NB ${b.name} transceiver`;
   $("title").textContent = `NB ${b.name} TRX`;
   fillPresets();
@@ -113,7 +118,7 @@ function boardUi() {
   auto.textContent = c5 ? "AGC (not on the C5)" : "AGC";
   if (c5 && $("gainmode").value === "auto") $("gainmode").value = "man";
   $("gain").disabled = $("gainmode").value !== "man";
-  $("dccal").style.display = c5 ? "none" : "";
+  $("dccal").style.display = c5 || band().qo ? "none" : "";   // QO-100: the LO is below the transponder, its leakage does not matter
   showAmpDbm();
 }
 
@@ -940,11 +945,20 @@ async function c3send(line) {
 // F, AMP and the beacon text of the C3 row go to the C3 with Apply, and before CW ON. The C3 answers every CW command with its
 // settings ("CW ON 0 ... F <kHz> ... AMP n ... TEXT ..."): Apply lights up while the row differs from them.
 function parseCwLine(l) {
-  const m = /\bF ([\d.]+) .*\bAMP (\d+) WPM (\d+)\b.*\bTEXT (.*)$/.exec(l);
-  return m ? { fkhz: Number(m[1]), amp: Number(m[2]), wpm: Number(m[3]), text: m[4].trim() } : null;
+  const m = /\bF ([\d.]+) .*\bAMP (\d+) WPM (\d+)\b.*\bTEXT (.*)$/.exec(l), n = /\bNCO (-?\d+)/.exec(l);
+  return m ? { fkhz: Number(m[1]), amp: Number(m[2]), wpm: Number(m[3]), text: m[4].trim(), nco: n ? Number(n[1]) : null } : null;
 }
 /** The C3 row's F (true MHz) on the TCXO's scale, for CW SET F. */
 const c3Fnom = () => (Number($("c3f").value) / gpsK()).toFixed(6);
+/** The NCO for the row's F: the LO below the transponder on QO-100, else 20 kHz (also back after QO-100). */
+const c3Nco = () => ncoFor(Number(c3Fnom()) * 1e6, band().qo);
+/** False (and says why) when the row's F, with an emission bw Hz wide above it, may not go to the QO-100 uplink. */
+function qoOk(bw = 0) {
+  if (!band().qo) return true;
+  const f = Number($("c3f").value) * 1e6, why = qoRefuse(f, f + bw);
+  if (why) log(`QO-100: F ${$("c3f").value} MHz${bw ? ` + ${bw} Hz` : ""} is ${why}`, "err");
+  return !why;
+}
 function c3pending() {
   const cfg = st.c3?.cfg, text = $("c3text").value.trim().toUpperCase();
   const amp = Math.round(Number($("c3amp").value)), fkhz = Number(c3Fnom()) * 1e3;
@@ -954,6 +968,7 @@ function c3pending() {
   const wpm = Math.round(Number($("c3wpm").value));
   if (wpm !== cfg?.wpm) cmds.push(`CW SET WPM ${wpm}`);
   if (!cfg || Math.abs(fkhz - cfg.fkhz) > (gpsK() !== 1 ? 0.002 : 0.0005)) cmds.push(`CW SET F ${c3Fnom()}`);   // GPS: the ppb wander a little
+  if (cfg?.nco !== c3Nco()) cmds.push(`CW SET NCO ${c3Nco()}`);
   return cmds;
 }
 function applyHint() { $("c3set").classList.toggle("hint", !!st.c3 && c3pending().length > 0); }
@@ -1006,7 +1021,11 @@ async function applyC3() {
   }
   return true;
 }
-$("cwon").onclick = async () => { if (haveCall() && await applyC3()) await c3send("CW ON"); };
+$("cwon").onclick = async () => {
+  if (!haveCall() || !qoOk()) return;
+  if (band().qo) log("QO-100: the beacon (CW ON) only into a dummy load, not to the satellite", "err");
+  if (await applyC3()) await c3send("CW ON");
+};
 $("cwoff").onclick = () => c3send("CW OFF");
 
 // CW SEND: the C3 keys the text once (firmware cw-beacon) and answers CW SENT, or CW SEND STOPPED when a command cut it
@@ -1015,7 +1034,7 @@ async function cwSend() {
   const text = $("cwtext").value.trim().toUpperCase();
   if (!st.c3 || st.c3.sending || !text) return;
   if (!MORSE_RE.test(text)) { log("CW text: only A-Z 0-9 / ? . , = - + and spaces", "err"); return; }
-  if (!haveCall() || !(await applyC3())) return;
+  if (!haveCall() || !qoOk() || !(await applyC3())) return;
   st.c3.sending = true;
   $("cwsend").disabled = true; $("cwsend").classList.add("on"); $("cwinfo").textContent = "sending…";
   await c3send(`CW SEND ${text}`);
@@ -1165,7 +1184,7 @@ function sendPairs(tx, iq) {                                 // Float32 interlea
 }
 
 async function startTx() {
-  if (st.tx || !st.c3 || !haveCall()) return;
+  if (st.tx || !st.c3 || !haveCall() || !qoOk(3000)) return;      // USB: up to 3 kHz above F
   const src = $("txsrc").value;
   const tx = st.tx = { src, running: true, sent: 0, peak: 0, writes: Promise.resolve(), t0: performance.now() };
   const released = () => !tx.running || st.tx !== tx;
@@ -1217,6 +1236,7 @@ async function startTx() {
     if (released()) { tx.ctx?.close().catch(() => {}); return; }
     await c3send(`CW SET AMP ${Math.round(Number($("c3amp").value))}`); await new Promise((r) => setTimeout(r, 250));
     await c3send(`CW SET F ${c3Fnom()}`); await new Promise((r) => setTimeout(r, 250));
+    if (st.c3.cfg?.nco !== c3Nco()) { await c3send(`CW SET NCO ${c3Nco()}`); await new Promise((r) => setTimeout(r, 250)); }
     if (released()) return;
     st.c3.lines.length = 0; st.c3.fill = 0; st.c3.under = 0;
     st.c3.ssbBusy = true; st.c3.ssbAt = performance.now();
@@ -1331,7 +1351,7 @@ if (new URLSearchParams(location.search).has("demo")) {
   log("demo: synthetic stream, keyed tone at +1 kHz", "ok");
 }
 
-setBand(store.get("nb.band") === "6" ? "6" : "13", true);
+setBand(BANDS[store.get("nb.band")] ? store.get("nb.band") : "13", true);
 boardUi();
 
 window.nb = st;                        // for debugging from the console

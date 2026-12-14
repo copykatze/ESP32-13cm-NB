@@ -27,6 +27,11 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
 - **ESP32-C5** (`c5nb`): one port takes both the S3 row (RX) and the C3 row (TX). Half duplex: a TX command stops the
   stream, it comes back 0.6 s after a setting or after the transmission ends. Rate 62.5 kS/s, manual gain 0–89 (no AGC on the
   C5), no Calibrate DC. **Band** 13 / 6 cm sets the presets and the defaults; 6 cm only on the C5.
+- **Band QO-100 ↑** (uplink 2400.000–2400.500 MHz, not tried on the satellite yet): the transmitter's LO goes to 2399.750 MHz,
+  below the NB transponder (`CW SET NCO` = F − 2399.750 MHz, 255–745 kHz; 20 kHz again on 13 / 6 cm), so its LO leakage and the
+  I/Q image fall outside it and Calibrate DC is hidden. F is refused outside 2400.005–2400.495 and on the PSK beacon's slot
+  2400.245–2400.255 (SSB: F to F + 3 kHz); CW ON only warns (a beacon into a dummy load only). The downlink is heard on another
+  receiver; the S3 can listen to the uplink on the bench (preset 2400.050). First measure the 60 × 40 MHz = 2400.000 spur.
 - **Connect S3 / Connect C3**: one board through the chooser; the page checks it (S3 `INFO`, C3 `CW` – `INFO` would switch a
   running beacon off) and refuses a swapped port.
 - **Presets**: the C3 test beacon, the whole beacon segment 2320.79–2320.99 MHz at 250 kS/s, and the 13 cm beacons of
