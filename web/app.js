@@ -1324,7 +1324,9 @@ function ft8Tx(m) {
   if (!station().call) return done(false, "no callsign set in the NB page");
   const why = qoWhy(3000);
   if (why) return done(false, why);
-  log(`FT8web: TX ${(m.pcm.length / FT8_TX_FS).toFixed(1)} s at ${m.audioFreq} Hz`);
+  const ahead = m.startAt - Date.now();                    // sent ahead of its slot: the page waits for startAt
+  if (!(ahead < 3000)) return done(false, `startAt ${Math.round(ahead)} ms ahead (at most 3 s; the clocks?)`);
+  log(`FT8web: TX ${(m.pcm.length / FT8_TX_FS).toFixed(1)} s at ${m.audioFreq} Hz` + (ahead > 0 ? `, ${Math.round(ahead)} ms ahead of its start` : ""));
   startTx({ pcm: m.pcm, startAt: m.startAt,
             done: (tx) => done(!!tx.complete, tx.complete ? "" : tx.err || "stopped", Math.round(tx.lateMs || 0)) });
 }
@@ -1495,7 +1497,7 @@ async function startTx(pcmTx = null) {
     st.c3.ssbBusy = true; st.c3.ssbAt = performance.now();
     await c3send("SSB ON");
     let ok = null;
-    for (let i = 0; i < 30 && !ok; i++) { await new Promise((r) => setTimeout(r, 100)); ok = st.c3.lines.find((l) => /^(OK SSB|ERR)/.test(l)); }
+    for (let i = 0; i < 300 && !ok; i++) { await new Promise((r) => setTimeout(r, 10)); ok = st.c3.lines.find((l) => /^(OK SSB|ERR)/.test(l)); }
     if (!ok || ok.startsWith("ERR")) throw new Error(ok || "no OK SSB from the C3");
     const fs = Number((/RATE (\d+)/.exec(ok) || [0, FS])[1]);
     if (fs !== FS) throw new Error(`the C3 runs SSB at ${fs} S/s, the page at ${FS}`);
@@ -1507,8 +1509,13 @@ async function startTx(pcmTx = null) {
       tx.pump = setInterval(() => { if (tx.running && (st.c3.fill || 0) < TX_FILL) sendPairs(tx, tones.next(1250)); }, 10);
     } else if (audio) {
       let pos = 0;
-      // FT8web: all of it, however late (a few hundred ms = DT): skipping the start would cut FT4's data symbols (48 ms each)
-      if (pcmTx) tx.lateMs = Math.max(0, Date.now() - pcmTx.startAt);
+      // FT8web: its first sample at startAt (epoch ms). Sent ahead: silence until then (the 40 ms above count). Late: all of
+      // it however late (a few hundred ms = DT), skipping the start would cut FT4's data symbols (48 ms each).
+      if (pcmTx) {
+        const lead = Math.round((pcmTx.startAt - Date.now()) / 1000 * fs) - MIC_Q;
+        tx.lateMs = Math.max(0, -lead / fs * 1000);
+        if (lead > 0) { const a = new Float32Array(lead + audio.length); a.set(audio, lead); audio = a; }
+      }
       tx.pump = setInterval(() => {
         if (!tx.running || (st.c3.fill || 0) >= TX_FILL) return;
         if (pos >= audio.length) { tx.complete = true; stopTx(); return; }
