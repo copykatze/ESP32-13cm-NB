@@ -398,7 +398,7 @@ async function startStream() {
     st.spec = new Spectrum(FFT_N, Math.max(1, Math.round(st.fs / FFT_N / 15)), bits === 16 ? 32768 : 128, drawSpectrum);
     st.demod = newDemod();
     setListen(st.listenHz);
-    st.t0 = performance.now(); st.samples = 0;
+    st.t0 = performance.now(); st.samples = 0; st.rxClk = null;
     log(`stream ${(st.fs / 1e3).toFixed(3)} kS/s, ${bits} bit, centre ${(st.centerHz / 1e6).toFixed(6)} MHz (PLL${k !== 1 ? ", GPS corrected" : ""})`, "ok");
   } catch (e) { log("start: " + e.message, "err"); }
   streamUi(!!st.s3?.streaming);
@@ -410,7 +410,20 @@ async function stopStream() {
   streamUi(!!st.s3?.streaming);
 }
 
+/** When the receiver got the last sample of a block that just came, epoch ms. A block's arrival minus the time its samples
+ *  span gives when the stream began; the earliest of these over the last 10 s (the block that waited least on the way: USB,
+ *  the bridge, the page) is taken, so that blocks queued somewhere do not age the samples. Lost samples move it for 10 s. */
+function rxClock(n) {
+  const c = st.rxClk ||= { n: 0, win: [] }, now = Date.now();
+  c.n += n;
+  c.win.push([now, now - c.n / st.fs * 1000]);
+  while (c.win[0][0] < now - 10000) c.win.shift();
+  let a = Infinity;
+  for (const w of c.win) a = Math.min(a, w[1]);
+  return a + c.n / st.fs * 1000;
+}
 function onSamples(iq) {
+  const tEnd = rxClock(iq.length / 2);
   st.samples += iq.length / 2;
   if (st.cal) calSamples(iq);
   if (st.rec) recSamples(iq);
@@ -418,7 +431,7 @@ function onSamples(iq) {
   if (st.demod && (st.node || st.ft8?.origin)) {
     const a = st.demod.process(iq);
     st.audioSamples += a.length;
-    if (st.ft8?.origin && a.length) ft8Rx(a);
+    if (st.ft8?.origin && a.length) ft8Rx(a, tEnd - st.demod.delay * 1000);
     if (st.node && a.length) st.node.port.postMessage(a, [a.buffer]);
   }
 }
@@ -1246,10 +1259,12 @@ function ft8Send(msg, transfer = []) {
 }
 function ft8Status() {
   ft8Send({ type: "status", dialHz: Math.round(st.listenHz + rxShow()), band: $("band").value,
-            rx: !!(st.s3?.streaming || st.demo), tx: !!st.c3, txBusy: !!st.tx });
+            rx: !!(st.s3?.streaming || st.demo), tx: !!st.c3, txBusy: !!st.tx,
+            ...(st.ft8?.rxLat !== undefined ? { rxLatencyMs: Math.round(st.ft8.rxLat) } : {}) });
   if (st.ft8?.win?.closed) { ft8Close("its window was closed"); return; }
   const b = st.ft8;
   if (b?.origin) $("ft8info").textContent = `FT8web: connected (${new URL(b.origin).host}) · audio ${((b.rxSent || 0) / FT8_FS).toFixed(0)} s sent` +
+    (b.rxLat !== undefined ? ` · RX ${Math.round(b.rxLat)} ms late` : "") +
     (b.txs ? ` · TX ${b.txOk || 0} of ${b.txs}` : "") + (st.demod ? "" : " · no stream: Start the receiver");
 }
 function ft8Close(why) {
@@ -1260,9 +1275,11 @@ function ft8Close(why) {
   $("ft8info").textContent = `FT8web: ${why}`;
   qoRows();
 }
-/** The receiver's audio for FT8web: resampled to 12 kHz, about 100 ms per message. */
-function ft8Rx(a) {
+/** The receiver's audio for FT8web: resampled to 12 kHz, about 100 ms per message; tEnd = when its last sample was on the air
+ *  (epoch ms, rxClock less the filters), so t0 is that of its first sample, however long it took to get here. */
+function ft8Rx(a, tEnd) {
   const b = st.ft8;
+  b.tEnd = tEnd;
   if (!b.rs || b.rsRate !== st.demod.audioRate) { b.rs = new Resampler(st.demod.audioRate, FT8_FS); b.rsRate = st.demod.audioRate; b.acc = []; b.n = 0; }
   const y = b.rs.process(a);
   b.acc.push(y); b.n += y.length;
@@ -1271,7 +1288,9 @@ function ft8Rx(a) {
   for (const c of b.acc) { pcm.set(c, o); o += c.length; }
   b.acc = []; b.n = 0;
   b.rxSent = (b.rxSent || 0) + pcm.length;
-  ft8Send({ type: "rx", pcm, t0: Date.now() - pcm.length / FT8_FS * 1000 }, [pcm.buffer]);
+  const lat = Date.now() - b.tEnd;                          // how old its newest sample is
+  b.rxLat = b.rxLat === undefined ? lat : 0.9 * b.rxLat + 0.1 * lat;
+  ft8Send({ type: "rx", pcm, t0: b.tEnd - pcm.length / FT8_FS * 1000 }, [pcm.buffer]);
 }
 /** FT8web's dial: the band follows it (the QO-100 downlink -> profile QO-100, op FT8), then the listen frequency. */
 function ft8Tune(hz) {
@@ -1396,6 +1415,10 @@ $("ft8win").onclick = () => {
  * they come; the pairs still queued for the C3 are counted by the page's clock (the fill reports come late), silence is
  * added only when that queue has run dry and a chunk is dropped when it holds more than MIC_MAX (latency). Stopping the stream is the PTT: the C3 goes off 0.5 s later by itself.
  * The C3 transmits at its F and AMP: into a dummy load or an attenuator only. */
+/** setInterval at a pace that a hidden or covered window keeps: Chrome stretches a page's own timers there (up to 1 s), which
+ *  starved the transmitter (the C3 ends its run after 0.5 s without data); a worker's timer is not stretched. */
+const TICKER = URL.createObjectURL(new Blob(["onmessage = (e) => setInterval(() => postMessage(0), e.data);"], { type: "text/javascript" }));
+function tick(fn, ms) { const w = new Worker(TICKER); w.onmessage = fn; w.postMessage(ms); return w; }
 const TX_FILL = 4000;                                        // pairs in the C3's ring (8192 = 164 ms) the stream aims at
 const MIC_Q = 2000, MIC_MAX = 5000;                          // the microphone: queued pairs after a dry queue (40 ms), most (100 ms)
 /** Pairs sent and not yet played by the C3 (its ring and on the way), by the page's clock at its rate; a fresh fill report
@@ -1506,7 +1529,7 @@ async function startTx(pcmTx = null) {
     sendPairs(tx, new Float32Array(2 * MIC_Q));                  // 40 ms of silence first: no underrun at the start
     tx.on = true;
     if (tones) {
-      tx.pump = setInterval(() => { if (tx.running && (st.c3.fill || 0) < TX_FILL) sendPairs(tx, tones.next(1250)); }, 10);
+      tx.pump = tick(() => { if (tx.running && (st.c3.fill || 0) < TX_FILL) sendPairs(tx, tones.next(1250)); }, 10);
     } else if (audio) {
       let pos = 0;
       // FT8web: its first sample at startAt (epoch ms). Sent ahead: silence until then (the 40 ms above count). Late: all of
@@ -1516,13 +1539,13 @@ async function startTx(pcmTx = null) {
         tx.lateMs = Math.max(0, -lead / fs * 1000);
         if (lead > 0) { const a = new Float32Array(lead + audio.length); a.set(audio, lead); audio = a; }
       }
-      tx.pump = setInterval(() => {
+      tx.pump = tick(() => {
         if (!tx.running || (st.c3.fill || 0) >= TX_FILL) return;
         if (pos >= audio.length) { tx.complete = true; stopTx(); return; }
         sendPairs(tx, tx.chain.process(audio.subarray(pos, pos + 1250))); pos += 1250;
       }, 10);
     }
-    if (released()) { clearInterval(tx.pump); return; }
+    if (released()) { tx.pump?.terminate(); return; }
     tx.status = setInterval(() => {
       const cs = tx.chain?.takeStats();
       $("txinfo").textContent = `${src}, ${(tx.sent / fs).toFixed(1)} s sent, queued ${(queued(tx) / fs * 1e3).toFixed(0)} ms, ` +
@@ -1547,7 +1570,7 @@ function stopTx() {
   tx.pcmTx?.done(tx);
   // the C3 ends 0.5 s after the last data (3 s when none came): ssbBusy until its SSB END
   tx.running = false;
-  clearInterval(tx.pump); clearInterval(tx.status);
+  tx.pump?.terminate(); clearInterval(tx.status);
   tx.stream?.getTracks().forEach((t) => t.stop());
   tx.ctx?.close().catch(() => {});
   st.tx = null;

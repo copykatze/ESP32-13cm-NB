@@ -38,7 +38,10 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
   transmissions (audio at 50 kHz) go through the SSB path to the C3 with every check of the TX row (callsign, bandplan), and it
   gets told why when one is refused. A transmission sent ahead of its slot (up to 3 s) goes out on its `startAt`: the C3
   is keyed at once with silence until then, so that SSB ON and the C3's start do not make it late (about 0.26 s when it comes
-  at the slot's start). Only FT8web's own origins are listened to. FT8web has to stay visible. The panel is
+  at the slot's start). Each piece of receiver audio carries `t0`, when its first sample was on the air: the stream's clock
+  (samples counted from the S3, anchored on the block that came quickest in the last 10 s) less the filters, so queues on
+  the way do not age it; `status` carries `rxLatencyMs`, how old the newest audio is when it is sent (also shown in the FT8
+  row). The transmitter is fed from a worker's timer: a hidden or covered window does not starve it. Only FT8web's own origins are listened to. FT8web has to stay visible. The panel is
   remembered: it opens by itself with op FT8 and closes with another op. FT8web may also open this page (its "Open NB page").
   A dial from FT8web switches the band here (the QO-100 downlink: profile QO-100, op FT8).
   No beacon (CW ON) here. Until the RTL-SDR receiver is in the page the S3 / C5 hears the uplink on the bench, shown as the

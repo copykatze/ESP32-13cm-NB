@@ -153,6 +153,9 @@ export class Demod {
 
   setBandwidth(bw) { this.setMode(this.mode, { bw }); }
 
+  /** Seconds from a sample in to its audio out: the two filters' group delays (about 14 ms in USB at 62.5 kS/s). */
+  get delay() { return (this.st1.n - 1) / 2 / this.fs + (this.st2.n - 1) / 2 / this.audioRate; }
+
   setOffset(hz) { this.offset = hz; }
 
   /** The passband in Hz relative to the dial frequency: [from, to]. */
