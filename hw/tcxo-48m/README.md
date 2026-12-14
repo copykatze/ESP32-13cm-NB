@@ -18,6 +18,14 @@ two U.FL outputs, and a third U.FL as a −46 dB test tap for a spectrum analyse
 
 <img src="vyroba/TCXO-48M_3d_top.png" width="420" alt="48 MHz TCXO board, 3D view from EasyEDA">
 
+## The C5 on the board
+
+![NiceMCU ESP32-C5 Mini wired to the 48 MHz TCXO board](foto/c5-modules.jpg)
+
+A NiceMCU ESP32-C5 Mini with its crystal removed: **J2 OUT2** feeds its XTAL_P through a U.FL pigtail, its RF U.FL goes
+to the SMA, J1 is free for a second C5 and J3 is the test tap. The board is powered from the C5 module (VIN, GND).
+The whole thing with a 2–6 GHz LPDA: [`foto/c5-lpda.jpg`](foto/c5-lpda.jpg).
+
 ## Circuit
 
 ![Schematic of the 48 MHz TCXO board](vyroba/TCXO-48M_schema.png)

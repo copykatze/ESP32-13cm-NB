@@ -117,6 +117,11 @@ it takes both the RX and the TX rows, and the **band** selector switches between
 - **Open**: a weak comb of lines every 3906 Hz from the C5 itself, a leak of about −85 dBm into the receiver on the bench
   (USB ground), sensitivity not measured, 6 cm not yet tried on the air.
 
+<img src="hw/tcxo-48m/foto/c5-lpda.jpg" width="280" alt="NiceMCU ESP32-C5 Mini on the 48 MHz TCXO board with a 2–6 GHz LPDA">
+
+The bench C5: a NiceMCU ESP32-C5 Mini and the 48 MHz TCXO board in a printed frame, an SMA bulkhead and a DB4UM
+2–6 GHz log-periodic antenna for both bands. Close-up: [`hw/tcxo-48m`](hw/tcxo-48m/README.md#the-c5-on-the-board).
+
 ## Firmware
 
 The C3 and S3 firmware are forks kept in their own repositories; the C5 firmware is here. The built images are in

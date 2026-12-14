@@ -18,6 +18,14 @@ výstupů U.FL a třetí U.FL jako testovací odbočka −46 dB pro spektrální
 
 <img src="vyroba/TCXO-48M_3d_top.png" width="420" alt="Deska TCXO 48 MHz, 3D pohled z EasyEDA">
 
+## C5 na desce
+
+![NiceMCU ESP32-C5 Mini napojený na desku TCXO 48 MHz](foto/c5-modules.jpg)
+
+NiceMCU ESP32-C5 Mini s odstraněným krystalem: **J2 OUT2** napájí jeho XTAL_P přes U.FL pigtail, jeho RF U.FL vede na
+SMA, J1 je volný pro druhý C5 a J3 je testovací odbočka. Deska je napájená z modulu C5 (VIN, GND).
+Celek s LPDA 2–6 GHz: [`foto/c5-lpda.jpg`](foto/c5-lpda.jpg).
+
 ## Zapojení
 
 ![Schéma desky TCXO 48 MHz](vyroba/TCXO-48M_schema.png)
