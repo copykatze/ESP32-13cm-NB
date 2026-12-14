@@ -1,7 +1,7 @@
 // The page: S3 receiver (spectrum, waterfall, CW audio) and C3 beacon control, through tools/web_bridge.py or Web Serial;
 // or the ESP32-C5 NB transceiver (c5nb) on one port, 13 cm and 6 cm, which takes both rows (half duplex).
 import { S3Radio, WsPort, pllActual, PROFILES, ncoFor, qoRefuse, QO_SHIFT_HZ } from "./iqs.js";
-import { Spectrum, Demod, TxChain, TestTones } from "./dsp.js";
+import { Spectrum, Demod, TxChain, TestTones, Resampler } from "./dsp.js";
 import { locToLatLon, latLonToLoc, distBearing } from "./geo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -407,10 +407,11 @@ function onSamples(iq) {
   if (st.cal) calSamples(iq);
   if (st.rec) recSamples(iq);
   st.spec?.push(iq);
-  if (st.node && st.demod) {
+  if (st.demod && (st.node || st.ft8?.origin)) {
     const a = st.demod.process(iq);
     st.audioSamples += a.length;
-    if (a.length) st.node.port.postMessage(a, [a.buffer]);
+    if (st.ft8?.origin && a.length) ft8Rx(a);
+    if (st.node && a.length) st.node.port.postMessage(a, [a.buffer]);
   }
 }
 
@@ -1007,11 +1008,16 @@ function parseCwLine(l) {
 const c3Fnom = () => ((Number($("c3f").value) * 1e6 - txShow()) / 1e6 / gpsK()).toFixed(6);
 /** The NCO for the row's F: the LO below the transponder on QO-100, else 20 kHz (also back after QO-100). */
 const c3Nco = () => ncoFor(Number(c3Fnom()) * 1e6, band().qo);
-/** False (and says why) when the row's F, with an emission bw Hz wide above it, may not go to the QO-100 uplink. */
-function qoOk(bw = 0) {
-  if (!band().qo) return true;
+/** Why the row's F, with an emission bw Hz wide above it, may not go to the QO-100 uplink ("" when it may). */
+function qoWhy(bw = 0) {
+  if (!band().qo) return "";
   const f = Number($("c3f").value) * 1e6 - txShow(), why = qoRefuse(f, f + bw);
-  if (why) log(`QO-100: uplink ${(f / 1e6).toFixed(6)} MHz${bw ? ` + ${bw} Hz` : ""} is ${why}`, "err");
+  return why && `QO-100: uplink ${(f / 1e6).toFixed(6)} MHz${bw ? ` + ${bw} Hz` : ""} is ${why}`;
+}
+/** False (and says why) when the row's F may not go to the QO-100 uplink. */
+function qoOk(bw = 0) {
+  const why = qoWhy(bw);
+  if (why) log(why, "err");
   return !why;
 }
 function c3pending() {
@@ -1195,6 +1201,121 @@ $("dccal").onclick = async () => {
   }
 };
 
+/* ------------------------------------------------------------ FT8web (FT8 / FT4, protocol v1 of FT8web's nb-page-plan.md)
+ * FT8web runs in a panel here (iframe) or its own window, CAT mode "NB page", and uses this page as its radio over postMessage:
+ * hello -> hello-ack; status every second; rx: the receiver's demodulated audio at 12 kHz (USB, the dial at 0 Hz); tune: the
+ * dial (QO-100: the downlink), the listen frequency here and with it the transmitter; tx: one transmission as audio at 50 kHz,
+ * sent through the SSB path to the C3 (with every check of the TX row: callsign, the QO-100 bandplan), answered by tx-done;
+ * stop. Only FT8web's own origins are listened to and written to: the page transmits on its command. */
+const FT8WEB_ORIGINS = [...$("ft8src").options].map((o) => new URL(o.value).origin);
+const FT8_FS = 12000, FT8_TX_FS = 50000;
+{
+  const saved = store.get("nb.ft8src");
+  $("ft8src").value = [...$("ft8src").options].some((o) => o.value === saved) ? saved
+    : location.hostname === "localhost" ? "http://localhost:3000/" : "https://ft8web.ok1cdj.com/";
+  $("ft8src").onchange = () => store.set("nb.ft8src", $("ft8src").value);
+}
+function ft8Send(msg, transfer = []) {
+  const b = st.ft8;
+  if (!b?.origin || !b.win || b.win.closed) return;
+  try { b.win.postMessage({ nb: 1, ...msg }, b.origin, transfer); } catch (e) { log("FT8web: " + e.message, "err"); }
+}
+function ft8Status() {
+  ft8Send({ type: "status", dialHz: Math.round(st.listenHz + rxShow()), band: $("band").value,
+            rx: !!(st.s3?.streaming || st.demo), tx: !!st.c3, txBusy: !!st.tx });
+  if (st.ft8?.win?.closed) { ft8Close("its window was closed"); return; }
+  const b = st.ft8;
+  if (b?.origin) $("ft8info").textContent = `FT8web: connected (${new URL(b.origin).host}) · audio ${((b.rxSent || 0) / FT8_FS).toFixed(0)} s sent` +
+    (b.txs ? ` · TX ${b.txOk || 0} of ${b.txs}` : "") + (st.demod ? "" : " · no stream: Start the receiver");
+}
+function ft8Close(why) {
+  if (!st.ft8) return;
+  clearInterval(st.ft8.timer);
+  if (st.tx?.pcmTx) stopTx();
+  st.ft8 = null;
+  $("ft8info").textContent = `FT8web: ${why}`;
+}
+/** The receiver's audio for FT8web: resampled to 12 kHz, about 100 ms per message. */
+function ft8Rx(a) {
+  const b = st.ft8;
+  if (!b.rs || b.rsRate !== st.demod.audioRate) { b.rs = new Resampler(st.demod.audioRate, FT8_FS); b.rsRate = st.demod.audioRate; b.acc = []; b.n = 0; }
+  const y = b.rs.process(a);
+  b.acc.push(y); b.n += y.length;
+  if (b.n < FT8_FS / 10) return;
+  const pcm = new Float32Array(b.n); let o = 0;
+  for (const c of b.acc) { pcm.set(c, o); o += c.length; }
+  b.acc = []; b.n = 0;
+  b.rxSent = (b.rxSent || 0) + pcm.length;
+  ft8Send({ type: "rx", pcm, t0: Date.now() - pcm.length / FT8_FS * 1000 }, [pcm.buffer]);
+}
+function ft8Tune(hz) {
+  const rf = hz - rxShow();
+  if (!(rf > 0)) return;
+  if ($("mode").value !== "usb") { $("mode").value = "usb"; fillFilters(); $("bw").value = "200-3000"; if (st.demod) { const o = demodOptions(); st.demod.setMode(o.mode, o); } }
+  setListen(rf);
+  if (!band().qo || !$("txfollow").checked) { $("c3f").value = (hz / 1e6).toFixed(6); c3Up(); applyHint(); }
+  if (st.fs && Math.abs(rf - st.centerHz) > 0.35 * st.fs) {   // outside the stream: a new centre (the dial in the middle)
+    $("center").value = (hz / 1e6).toFixed(3);
+    applyCenter();
+  }
+}
+function ft8Tx(m) {
+  const b = st.ft8;
+  b.txs = (b.txs || 0) + 1;
+  const done = (ok, why, lateMs = 0) => {
+    if (ok) b.txOk = (b.txOk || 0) + 1;
+    else log(`FT8web TX not sent: ${why}`, "err");
+    ft8Send({ type: "tx-done", ok, ...(why ? { why } : {}), lateMs });
+  };
+  if (!(m.pcm instanceof Float32Array) || m.fs !== FT8_TX_FS) return done(false, `audio at ${FT8_TX_FS} S/s expected`);
+  if (!st.c3) return done(false, "no transmitter connected in the NB page");
+  if (st.tx) return done(false, "the NB page is transmitting already");
+  if (!station().call) return done(false, "no callsign set in the NB page");
+  const why = qoWhy(3000);
+  if (why) return done(false, why);
+  log(`FT8web: TX ${(m.pcm.length / FT8_TX_FS).toFixed(1)} s at ${m.audioFreq} Hz`);
+  startTx({ pcm: m.pcm, startAt: m.startAt,
+            done: (tx) => done(!!tx.complete, tx.complete ? "" : tx.err || "stopped", Math.round(tx.lateMs || 0)) });
+}
+window.addEventListener("message", (e) => {
+  if (!FT8WEB_ORIGINS.includes(e.origin)) return;
+  const m = e.data;
+  if (!m || typeof m !== "object" || m.nb !== 1) return;
+  if (st.ft8?.origin && (e.source !== st.ft8.win || e.origin !== st.ft8.origin)) return;   // one FT8web at a time
+  if (m.type === "hello") {
+    if (!st.ft8?.origin) {
+      st.ft8 = { ...(st.ft8 || {}), win: e.source, origin: e.origin };
+      st.ft8.timer = setInterval(ft8Status, 1000);
+      log(`FT8web connected (${e.origin}${m.ver ? `, v${m.ver}` : ""})`, "ok");
+    }
+    $("ft8info").textContent = `FT8web: connected (${new URL(e.origin).host})`;
+    ft8Send({ type: "hello-ack", page: "nb", ver: 1, band: $("band").value, rxFs: FT8_FS });
+    ft8Status();
+    return;
+  }
+  if (!st.ft8?.origin) return;
+  if (m.type === "tune" && Number.isFinite(m.hz)) ft8Tune(m.hz);
+  else if (m.type === "tx") ft8Tx(m);
+  else if (m.type === "stop") { if (st.tx?.pcmTx) stopTx(); }
+});
+$("ft8panel").onclick = () => {
+  const box = $("ft8box"), open = box.style.display !== "none";
+  if (open) { box.style.display = "none"; $("ft8frame").src = "about:blank"; ft8Close("panel closed"); $("ft8panel").classList.remove("on"); return; }
+  ft8Close("connecting…");
+  st.ft8 = { win: null, origin: null };
+  $("ft8frame").src = $("ft8src").value;
+  box.style.display = ""; $("ft8panel").classList.add("on");
+  $("ft8info").textContent = "FT8web: loading… (CAT mode \"NB page\" in its settings)";
+};
+$("ft8win").onclick = () => {
+  if ($("ft8box").style.display !== "none") $("ft8panel").click();
+  ft8Close("connecting…");
+  const w = window.open($("ft8src").value, "ft8web");
+  if (!w) { log("FT8web: the browser blocked the window", "err"); return; }
+  st.ft8 = { win: null, origin: null };
+  $("ft8info").textContent = "FT8web: window opened (CAT mode \"NB page\" in its settings)";
+};
+
 /* ------------------------------------------------------------ USB transmit through the C3 (SSB ON)
  * The page makes the analytic USB signal at the C3's rate (50 kS/s): the microphone or an audio file through TxChain (band pass
  * 300-2700 Hz, leveler with a noise gate, COMP: envelope clipper, limiter), or test tones directly; the int16 I, Q pairs go to the C3 after its OK line. The C3's fill reports pace the
@@ -1239,10 +1360,11 @@ function sendPairs(tx, iq) {                                 // Float32 interlea
   tx.writes = tx.writes.then(() => c3.writer.write(new Uint8Array(v.buffer))).catch((e) => log("TX write: " + e.message, "err"));
 }
 
-async function startTx() {
+/** pcmTx: a transmission from FT8web ({ pcm: Float32Array at 50 kHz, startAt: epoch ms, done(tx) }), else the SSB row's source. */
+async function startTx(pcmTx = null) {
   if (st.tx || !st.c3 || !haveCall() || !qoOk(3000)) return;      // USB: up to 3 kHz above F
-  const src = $("txsrc").value;
-  const tx = st.tx = { src, running: true, sent: 0, peak: 0, writes: Promise.resolve(), t0: performance.now() };
+  const src = pcmTx ? "FT8web" : $("txsrc").value;
+  const tx = st.tx = { src, running: true, sent: 0, peak: 0, writes: Promise.resolve(), t0: performance.now(), pcmTx };
   const released = () => !tx.running || st.tx !== tx;
   try {
     $("txbtn").textContent = "TX off"; $("txbtn").classList.add("on"); $("ptt").classList.add("on");
@@ -1255,7 +1377,10 @@ async function startTx() {
     // (its permission prompt, the worklet) or a file can take longer than that
     const FS = 50000;                                         // the C3's SSB rate (checked against its OK line)
     let tones = null, audio = null, pending = [];
-    if (src === "tone" || src === "two") {
+    if (pcmTx) {                                              // FT8 / FT4: no leveler work, no clipper; 150-3050 Hz
+      tx.chain = new TxChain(FS, { lo: 150, hi: 3050, maxGainDb: 0 });
+      audio = pcmTx.pcm;
+    } else if (src === "tone" || src === "two") {
       tones = new TestTones(FS, src === "tone" ? [Number($("txt1").value)] : [Number($("txt1").value), Number($("txt2").value)]);
     } else {
       tx.chain = new TxChain(FS, { gainDb: Number($("txgain").value), compDb: compDb() });
@@ -1310,9 +1435,13 @@ async function startTx() {
       tx.pump = setInterval(() => { if (tx.running && (st.c3.fill || 0) < TX_FILL) sendPairs(tx, tones.next(1250)); }, 10);
     } else if (audio) {
       let pos = 0;
+      if (pcmTx) {                                            // late after SSB ON: start where the slot is now (FT8 takes the DT)
+        tx.lateMs = Math.max(0, Date.now() - pcmTx.startAt);
+        pos = Math.min(audio.length, Math.round(tx.lateMs * FS / 1000));
+      }
       tx.pump = setInterval(() => {
         if (!tx.running || (st.c3.fill || 0) >= TX_FILL) return;
-        if (pos >= audio.length) { stopTx(); return; }
+        if (pos >= audio.length) { tx.complete = true; stopTx(); return; }
         sendPairs(tx, tx.chain.process(audio.subarray(pos, pos + 1250))); pos += 1250;
       }, 10);
     }
@@ -1329,6 +1458,7 @@ async function startTx() {
     log(`TX on: ${ok.slice(0, 90)}`, "ok");
   } catch (e) {
     log("TX: " + e.message, "err");
+    tx.err = e.message;
     if (/no OK SSB/.test(e.message) && st.c3) st.c3.ssbBusy = false;      // nothing started: do not wait for an SSB END
     if (st.tx === tx) stopTx();
   }
@@ -1337,6 +1467,7 @@ async function startTx() {
 function stopTx() {
   const tx = st.tx;
   if (!tx) return;
+  tx.pcmTx?.done(tx);
   // the C3 ends 0.5 s after the last data (3 s when none came): ssbBusy until its SSB END
   tx.running = false;
   clearInterval(tx.pump); clearInterval(tx.status);

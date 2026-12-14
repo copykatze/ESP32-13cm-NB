@@ -2,7 +2,7 @@
 //   node web/test/test.mjs [recording.cf32]     (default build/rx/iqs_cw.cf32: the C3 CW beacon recorded by tools/iqs_record.py)
 import { readFileSync } from "node:fs";
 import { IqsParser, crc32, tuning, pllActual, PROFILES, ncoFor, qoRefuse, QO_LO_HZ } from "../iqs.js";
-import { Spectrum, CwDemod, Demod, Fft, TxChain, TestTones } from "../dsp.js";
+import { Spectrum, CwDemod, Demod, Fft, TxChain, TestTones, Resampler } from "../dsp.js";
 import { locToLatLon, latLonToLoc, distBearing } from "../geo.js";
 
 let fails = 0;
@@ -264,6 +264,18 @@ check(e3 < 0.05 * demod2.level, `2 kHz off: level ${(e3 / demod2.level).toExpone
   check(!qoRefuse(2400.050e6, 2400.053e6) && !qoRefuse(2400.3e6) && qoRefuse(2400.002e6) && qoRefuse(2400.494e6, 2400.497e6) &&
         qoRefuse(2400.243e6, 2400.246e6) && qoRefuse(2400.250e6) && !qoRefuse(2400.2555e6, 2400.2585e6),
         "QO-100 bandplan guard: 2400.050 and 2400.300 ok; edges, the PSK beacon's slot refused");
+}
+
+// the resampler for FT8web (7812.5 -> 12000 Hz): a 1500 Hz tone in pieces of odd lengths stays a clean tone at the new rate
+{
+  const fin = 7812.5, fout = 12000, f = 1500, N = 7813 * 2, x = new Float32Array(N);
+  for (let k = 0; k < N; k++) x[k] = Math.sin(2 * Math.PI * f * k / fin);
+  const r = new Resampler(fin, fout), parts = [];
+  for (let p = 0; p < N; ) { const m = 97 + (p % 300); parts.push(r.process(x.subarray(p, Math.min(N, p + m)))); p += m; }
+  const y = new Float32Array(parts.reduce((s, a) => s + a.length, 0)); let o = 0; for (const a of parts) { y.set(a, o); o += a.length; }
+  const d = 2 * fout / fin;                                       // the cubic runs two input samples behind (its 3-sample history)
+  let err = 0; for (let k = 10; k < y.length; k++) err = Math.max(err, Math.abs(y[k] - Math.sin(2 * Math.PI * f * (k - d) / fout)));
+  check(Math.abs(y.length - N * fout / fin) < 3 && err < 0.06, `Resampler 7812.5 -> 12000: ${y.length} samples of ${(N * fout / fin).toFixed(0)}, max error ${err.toFixed(3)} (cubic)`);
 }
 
 console.log(fails ? `${fails} FAILED` : "all passed");

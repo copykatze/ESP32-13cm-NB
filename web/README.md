@@ -32,6 +32,11 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
   F). **op CW / SSB / FT8** sets the receiver's mode and filter, a bandplan segment (CW 10489.525, SSB 10489.700, FT8 10489.540)
   and the rows shown (FT8: a panel for FT8web, coming). **= listen**: the transmitter follows the listen frequency (tap, drag,
   presets); off, F by hand and a dashed red line where the own signal comes back. Presets for the three beacons (RX only).
+  **op FT8: FT8web** (ft8web.ok1cdj.com, its devel preview or `npm run dev` on localhost:3000) in a **Panel** here or its own
+  **Window**, CAT mode "NB page" there: this page is its radio over `postMessage` (protocol v1, FT8web's `nb-page-plan.md`):
+  the receiver's USB audio at 12 kHz goes to FT8web, its dial tunes the listen frequency (and the transmitter), its
+  transmissions (audio at 50 kHz) go through the SSB path to the C3 with every check of the TX row (callsign, bandplan), and it
+  gets told why when one is refused. Only FT8web's own origins are listened to. FT8web has to stay visible.
   No beacon (CW ON) here. Until the RTL-SDR receiver is in the page the S3 / C5 hears the uplink on the bench, shown as the
   downlink. The transmitter's LO goes to 2399.750 MHz,
   below the NB transponder (`CW SET NCO` = F − 2399.750 MHz, 255–745 kHz; 20 kHz again on 13 / 6 cm), so its LO leakage and the

@@ -380,3 +380,24 @@ export class TestTones {
   }
 }
 
+
+/** A streaming resampler for audio (mono Float32), e.g. the demodulator's 7812.5 Hz to the 12 kHz FT8web decodes at (FT8 sits
+ *  below 3 kHz, well inside both rates): 4-point cubic (Catmull-Rom) interpolation; the last 3 inputs carry over between calls. */
+export class Resampler {
+  constructor(inRate, outRate) { this.step = inRate / outRate; this.t = 1; this.h = new Float32Array(3); }
+
+  process(x) {
+    const z = new Float32Array(3 + x.length);                // the carried-over samples, then the new ones
+    z.set(this.h); z.set(x, 3);
+    const out = new Float32Array(Math.ceil(x.length / this.step) + 2);
+    let k = 0, t = this.t;
+    while (t + 2 < z.length) {                               // needs z[i - 1] .. z[i + 2]
+      const i = Math.floor(t), f = t - i, p0 = z[i - 1], p1 = z[i], p2 = z[i + 1], p3 = z[i + 2];
+      out[k++] = p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+      t += this.step;
+    }
+    this.t = t - x.length;
+    this.h = z.slice(z.length - 3);
+    return out.subarray(0, k);
+  }
+}

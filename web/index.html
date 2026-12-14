@@ -156,9 +156,17 @@
     <span class="stat" id="cwinfo"></span>
   </div>
   <div class="row" id="rowft8" style="display:none">
-    <b>FT8</b>
-    <span class="stat">QO-100 FT8 through FT8web in a panel here: coming (FT8web branch devel, nb-page-plan.md). Until then the receiver is set to USB at 10489.540.</span>
+    <b title="FT8 / FT4 through FT8web: this page is its radio (receiver audio out, its transmissions to the C3), protocol v1 of FT8web's nb-page-plan.md">FT8</b>
+    <label>FT8web <select id="ft8src">
+      <option value="https://ft8web.ok1cdj.com/">ft8web.ok1cdj.com</option>
+      <option value="https://ft-8web-git-devel-ondrej-kolonicnys-projects.vercel.app/">devel (preview)</option>
+      <option value="http://localhost:3000/">localhost:3000 (npm run dev)</option>
+    </select></label>
+    <button id="ft8panel" title="FT8web in a panel below (it has to stay visible: it decodes and transmits from its display loop)">Panel</button>
+    <button id="ft8win" title="FT8web in its own window (keep it visible)">Window</button>
+    <span class="stat" id="ft8info">FT8web: in its settings CAT mode "NB page"</span>
   </div>
+  <div id="ft8box" style="display:none"><iframe id="ft8frame" title="FT8web" allow="autoplay" style="width:100%;height:820px;border:0;border-radius:6px;background:#fff"></iframe></div>
   <div class="row" id="rowssb">
     <b title="USB from the microphone, a file or test tones">SSB</b>
     <label>source <select id="txsrc"><option value="mic">microphone</option><option value="tone">tone</option><option value="two">two tones</option><option value="file">WAV / audio file</option></select></label>
