@@ -54,6 +54,7 @@
   #spec { height: 220px; border-radius: 4px 4px 0 0; cursor: crosshair; }
   #axis { height: 26px; background: #101214; }
   #wf { height: 320px; border-radius: 0 0 4px 4px; cursor: crosshair; }
+  #spec, #wf { touch-action: pan-y; }   /* horizontal drag = tuning (app.js), vertical = page scroll */
   .plot { display: grid; gap: 0; }
   #log { font: 12px ui-monospace, monospace; color: var(--dim); max-height: 7.5em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); padding: 6px 10px; border-radius: 6px; }
   .meter { width: 160px; height: 10px; background: #2a2e33; border-radius: 5px; overflow: hidden; }

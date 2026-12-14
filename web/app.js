@@ -456,23 +456,43 @@ function view() {
   return { lo: c - span / 2, span };
 }
 
-for (const id of ["spec", "wf"]) {
-  $(id).addEventListener("click", (e) => {
-    if (!st.fs) return;
-    const r = e.target.getBoundingClientRect(), v = view();
-    let off = v.lo + (e.clientX - r.left) / r.width * v.span;
-    // CW: snap to the strongest bin within +-5 px, +-20 px for a finger (USB: the click is the carrier, no snapping)
-    if (st.lastSpec && $("mode").value === "cw") {
-      const bin = st.fs / FFT_N, px = v.span / r.width * (e.pointerType === "touch" ? 20 : 5);
-      let best = -1e9, bf = off;
-      for (let f = off - px; f <= off + px; f += bin) {
-        const i = Math.round(f / bin) + FFT_N / 2;
-        if (i >= 0 && i < FFT_N && st.lastSpec[i] > best) { best = st.lastSpec[i]; bf = (i - FFT_N / 2) * bin; }
-      }
-      off = bf;
+// A tap tunes to that place. A drag tunes like a WebSDR: the spectrum moves with the finger (or mouse) and the listen
+// frequency stays in the middle of the view (except near the band's edges).
+function tuneAt(e) {
+  const r = e.target.getBoundingClientRect(), v = view();
+  let off = v.lo + (e.clientX - r.left) / r.width * v.span;
+  // CW: snap to the strongest bin within +-5 px, +-20 px for a finger (USB: the click is the carrier, no snapping)
+  if (st.lastSpec && $("mode").value === "cw") {
+    const bin = st.fs / FFT_N, px = v.span / r.width * (e.pointerType === "touch" ? 20 : 5);
+    let best = -1e9, bf = off;
+    for (let f = off - px; f <= off + px; f += bin) {
+      const i = Math.round(f / bin) + FFT_N / 2;
+      if (i >= 0 && i < FFT_N && st.lastSpec[i] > best) { best = st.lastSpec[i]; bf = (i - FFT_N / 2) * bin; }
     }
-    setListen(st.centerHz + off);
+    off = bf;
+  }
+  setListen(st.centerHz + off);
+}
+const DRAG_PX = 8;                                        // CSS px of movement before a touch becomes a drag
+for (const id of ["spec", "wf"]) {
+  let drag = null;
+  $(id).addEventListener("pointerdown", (e) => {
+    if (!st.fs || e.button) return;
+    drag = { id: e.pointerId, x: e.clientX, hz: st.listenHz, hzPerPx: view().span / e.target.getBoundingClientRect().width, moved: false };
+    e.target.setPointerCapture(e.pointerId);
   });
+  $(id).addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) < DRAG_PX) return;
+    drag.moved = true;
+    setListen(Math.round(drag.hz - dx * drag.hzPerPx));
+  });
+  $(id).addEventListener("pointerup", (e) => {
+    if (drag && e.pointerId === drag.id && !drag.moved) tuneAt(e);
+    drag = null;
+  });
+  $(id).addEventListener("pointercancel", () => { drag = null; });   // e.g. the page scrolled vertically
 }
 // mouse wheel: fine tuning, 10 Hz per notch (Shift: 100 Hz)
 $("wf").addEventListener("wheel", (e) => { e.preventDefault(); setListen(st.listenHz - Math.sign(e.deltaY) * (e.shiftKey ? 100 : 10)); }, { passive: false });
@@ -591,7 +611,15 @@ function drawSpectrum(db) {
   ctx.stroke();
   // waterfall: shift down one row, new row on top
   const wctx = wf.getContext("2d");
-  if (!resized) wctx.drawImage(wf, 0, 0, wf.width, wf.height - 1, 0, 1, wf.width, wf.height - 1);
+  // a retune that moved the view (same span) moves the history with it, so the old rows stay on their frequencies
+  const pv = st.wfView, dx = !resized && pv && pv.span === v.span ? Math.round((pv.lo - v.lo) / v.span * wf.width) : 0;
+  st.wfView = v;
+  if (!resized) {
+    wctx.drawImage(wf, 0, 0, wf.width, wf.height - 1, dx, 1, wf.width, wf.height - 1);
+    wctx.fillStyle = "#000";
+    if (dx > 0) wctx.fillRect(0, 1, dx, wf.height - 1);
+    else if (dx < 0) wctx.fillRect(wf.width + dx, 1, -dx, wf.height - 1);
+  }
   const row = wctx.createImageData(wf.width, 1);
   for (let x = 0; x < wf.width; x++) {
     const d = col[Math.floor(x * W / wf.width)];
