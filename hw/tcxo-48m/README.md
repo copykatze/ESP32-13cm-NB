@@ -16,7 +16,7 @@ two U.FL outputs, and a third U.FL as a −46 dB test tap for a spectrum analyse
 | use | the ESP32-C5 NB transceiver ([`c5nb/`](../../c5nb/)), 13 and 6 cm |
 | status | **built and working**: clocks a NiceMCU ESP32-C5 Mini with `c5nb` (13 cm RX and TX, OK0EA received; 6 cm on the bench) |
 
-3D view: the same as the [40 MHz board's](../tcxo-40m/vyroba/TCXO-40M_3d_top.png).
+<img src="vyroba/TCXO-48M_3d_top.png" width="420" alt="48 MHz TCXO board, 3D view from EasyEDA">
 
 ## Circuit
 
@@ -68,6 +68,7 @@ On 13 cm the nearest harmonics are 2304 and 2352 MHz.
 | `TCXO-48M_BOM_JLC.csv` | BOM for JLC assembly (25 SMD parts, R6/R8 left out as DNP) |
 | `TCXO-48M_CPL_JLC.csv` | pick & place for JLC assembly |
 | `TCXO-48M_BOM_full.csv` | full BOM including R6/R8 (DNP) |
+| `TCXO-48M_3d_top.png` | 3D view from EasyEDA |
 | `TCXO-48M_schema.png` | schematic |
 
 **Order:** 2 layers, 1.6 mm, HASL lead-free, standard rules. Assembly on TOP. Before ordering check the stock of Y1

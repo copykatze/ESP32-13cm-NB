@@ -16,7 +16,7 @@ výstupů U.FL a třetí U.FL jako testovací odbočka −46 dB pro spektrální
 | použití | NB transceiver na ESP32-C5 ([`c5nb/`](../../c5nb/)), 13 a 6 cm |
 | stav | **postavená a funkční**: taktuje NiceMCU ESP32-C5 Mini s `c5nb` (13 cm RX i TX, OK0EA přijatý; 6 cm na stole) |
 
-3D pohled: stejný jako u [desky 40 MHz](../tcxo-40m/vyroba/TCXO-40M_3d_top.png).
+<img src="vyroba/TCXO-48M_3d_top.png" width="420" alt="Deska TCXO 48 MHz, 3D pohled z EasyEDA">
 
 ## Zapojení
 
@@ -68,6 +68,7 @@ Na 13 cm jsou nejbližší harmonické 2304 a 2352 MHz.
 | `TCXO-48M_BOM_JLC.csv` | BOM pro osazení u JLC (25 SMD součástek, R6/R8 vynechané jako neosazované) |
 | `TCXO-48M_CPL_JLC.csv` | pick & place pro osazení u JLC |
 | `TCXO-48M_BOM_full.csv` | úplný BOM včetně R6/R8 (neosazovat) |
+| `TCXO-48M_3d_top.png` | 3D pohled z EasyEDA |
 | `TCXO-48M_schema.png` | schéma |
 
 **Objednávka:** 2 vrstvy, 1,6 mm, HASL bez olova, standardní pravidla. Osazení TOP. Před objednáním ověř skladem
