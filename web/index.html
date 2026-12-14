@@ -25,6 +25,7 @@
   input, select, button { background: #2a2e33; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font: inherit; }
   input[type=number] { width: 8em; }
   input.w5 { width: 5em; }
+  #listen { width: 10em; }                 /* 10489.540000 on QO-100 */
   input.w8 { width: 8em; text-transform: uppercase; }
   input.wide { width: 22em; max-width: 100%; text-transform: uppercase; }
   select { max-width: 100%; min-width: 0; }
@@ -92,7 +93,9 @@
     <span class="stat" id="s3info">not connected</span>
     <label id="gpsl" style="display:none" title="GPS 1 PPS on the S3 (ESP-SDR fork, branch nb-gps): the S3 measures the shared TCXO against the PPS; the page shows true frequencies and gives the S3 and the C3 corrected ones"><input type="checkbox" id="gpscorr" checked> GPS</label>
     <span class="stat" id="gpsinfo"></span>
-    <label title="6 cm: the C5 only. QO-100 uplink: the transmitter's LO below the transponder, the beacons' slots refused; the downlink is heard elsewhere">band <select id="band"><option value="13">13 cm</option><option value="6">6 cm</option><option value="qo">QO-100 ↑</option></select></label>
+    <label title="6 cm: the C5 only. QO-100: the page shows the downlink, the transmitter goes to the uplink (its LO below the transponder, the beacons' slots refused)">band <select id="band"><option value="13">13 cm</option><option value="6">6 cm</option><option value="qo">QO-100</option></select></label>
+    <label id="qomodel" style="display:none" title="QO-100: what to do; sets the receiver's mode and filter, a segment of the bandplan and the rows shown">op <select id="qomode"><option value="cw">CW</option><option value="ssb">SSB</option><option value="ft8">FT8</option></select></label>
+    <span class="stat" id="qonote" style="display:none" title="QO-100: every frequency on the page is the downlink (10489.5-10490.0); the transmitter is set to the uplink, 8089.5 MHz lower. Until the RTL-SDR receiver is in the page, the S3 / C5 hears the uplink on the bench.">↓ downlink shown · RX on the bench (uplink)</span>
     <label>preset <select id="preset">
       <option value="">—</option>
       <optgroup id="bandpresets" label="presets"></optgroup>
@@ -137,20 +140,26 @@
     <button id="cwon" disabled>CW ON</button>
     <button id="cwoff" disabled>CW OFF</button>
     <label>F <input type="number" id="c3f" step="0.001" value="2320.050"> MHz</label>
+    <label id="txfollowl" style="display:none" title="QO-100: the transmitter follows the listen frequency (tap, drag, presets); off: F by hand"><input type="checkbox" id="txfollow" checked> = listen</label>
+    <span class="stat" id="c3up" style="display:none" title="QO-100: the uplink the transmitter is set to (F - 8089.5 MHz)"></span>
     <label>AMP <input type="number" id="c3amp" class="w5" min="1" max="480" value="10"> <span class="stat" id="c3dbm"></span></label>
-    <label>beacon <input id="c3text" maxlength="64" spellcheck="false" autocapitalize="characters" title="The beacon's Morse text (CW SET TEXT on Apply): A-Z 0-9 / ? . , = - + and spaces, at most 64"></label>
+    <label id="c3textl">beacon <input id="c3text" maxlength="64" spellcheck="false" autocapitalize="characters" title="The beacon's Morse text (CW SET TEXT on Apply): A-Z 0-9 / ? . , = - + and spaces, at most 64"></label>
     <button id="c3set" disabled>Apply</button>
     <button id="dccal" disabled title="The C3 sends its LO leakage alone (BDC TEST); the S3 measures it through crosstalk and the DC correction is searched for its minimum. Valid until the C3 resets. Shown with the S3's ceramic antenna next to the C3 only.">Calibrate DC (S3)</button>
     <span class="stat" id="c3dbmnote" title="Measured 2026-11-10 with the tinySA (±2 dB): linear to AMP 100, P1dB near AMP 150, at most about +12.5 dBm">dBm at the C3's connector, measured</span>
   </div>
-  <div class="row">
+  <div class="row" id="rowcw">
     <b>CW</b>
     <label>text <input id="cwtext" class="wide" maxlength="64" spellcheck="false" autocapitalize="characters" placeholder="CQ DE … K" title="Sent once in Morse by the C3 (CW SEND) at F, AMP, WPM: A-Z 0-9 / ? . , = - + and spaces, at most 64; Enter sends"></label>
     <label>WPM <input type="number" id="c3wpm" class="w5" min="5" max="60" value="15"></label>
     <button id="cwsend" disabled>Send</button>
     <span class="stat" id="cwinfo"></span>
   </div>
-  <div class="row">
+  <div class="row" id="rowft8" style="display:none">
+    <b>FT8</b>
+    <span class="stat">QO-100 FT8 through FT8web in a panel here: coming (FT8web branch devel, nb-page-plan.md). Until then the receiver is set to USB at 10489.540.</span>
+  </div>
+  <div class="row" id="rowssb">
     <b title="USB from the microphone, a file or test tones">SSB</b>
     <label>source <select id="txsrc"><option value="mic">microphone</option><option value="tone">tone</option><option value="two">two tones</option><option value="file">WAV / audio file</option></select></label>
     <label id="txtl">tone <input type="number" id="txt1" class="w5" value="1000"> <input type="number" id="txt2" class="w5" value="1900"> Hz</label>

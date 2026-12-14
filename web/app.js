@@ -1,6 +1,6 @@
 // The page: S3 receiver (spectrum, waterfall, CW audio) and C3 beacon control, through tools/web_bridge.py or Web Serial;
 // or the ESP32-C5 NB transceiver (c5nb) on one port, 13 cm and 6 cm, which takes both rows (half duplex).
-import { S3Radio, WsPort, pllActual, PROFILES, ncoFor, qoRefuse } from "./iqs.js";
+import { S3Radio, WsPort, pllActual, PROFILES, ncoFor, qoRefuse, QO_SHIFT_HZ } from "./iqs.js";
 import { Spectrum, Demod, TxChain, TestTones } from "./dsp.js";
 import { locToLatLon, latLonToLoc, distBearing } from "./geo.js";
 
@@ -59,15 +59,32 @@ const BANDS = {
         presets: [["2320.050,2320.050,256", "test beacon 2320.050"], ["2320.890,2320.804,64", "beacon segment 2320.79–2320.99 (250 kS/s)"]] },
   6: { name: "6 cm", fMin: 5650, fMax: 5850, def: 5760.05,
        presets: [["5760.050,5760.050,256", "test beacon 5760.050"], ["5760.900,5760.900,256", "beacon segment, centre 5760.900"]] },
-  // QO-100 NB uplink: the transmitter's LO below the transponder (ncoFor), the beacons' slots refused (qoRefuse); the downlink is
-  // heard elsewhere (an RTL-SDR on the LNB); the receiver here can listen to the uplink on the bench
-  qo: { name: "QO-100 uplink", fMin: 2400, fMax: 2400.5, def: 2400.05, qo: true,
-        presets: [["2400.050,2400.050,256", "uplink 2400.050 (bench: the S3 hears the C3)"]] },
+  // QO-100 NB, a split station: every frequency on the page is the downlink (shown = RF + rxShow / txShow); the transmitter
+  // goes to the uplink with its LO below the transponder (ncoFor), the beacons' slots refused (qoRefuse). Until the RTL-SDR
+  // receiver is in the page, the S3 / C5 hears the uplink on the bench. Presets and op modes follow the bandplan (downlink).
+  qo: { name: "QO-100", fMin: 2400, fMax: 2400.5, def: 10489.54, qo: true,
+        presets: [["10489.525,10489.525,256", "CW 10489.505–.540"], ["10489.540,10489.540,256", "FT8 10489.540 (digital .540–.580)"],
+                  ["10489.700,10489.700,256", "SSB 10489.650–.745"], ["10489.850,10489.850,256", "SSB 10489.755–.990"],
+                  ["10489.500,10489.500,256", "beacon CW 10489.500 (RX only)"], ["10489.750,10489.750,256", "beacon PSK 10489.750 (RX only)"],
+                  ["10490.000,10490.000,256", "beacon CW 10490.000 (RX only)"]] },
 };
+// QO-100 op modes: the receiver's mode and filter, where they start (downlink MHz), the rows shown
+const QO_MODES = { cw: { mode: "cw", bw: "500", f: 10489.525 }, ssb: { mode: "usb", bw: "300-2700", f: 10489.7 },
+                   ft8: { mode: "usb", bw: "200-3000", f: 10489.54 } };
+/** What the page shows for an RF frequency: the receiver's (bench: the uplink) and the transmitter's, both as the downlink. */
+const rxShow = () => (band().qo ? QO_SHIFT_HZ : 0);
+const txShow = () => (band().qo ? QO_SHIFT_HZ : 0);
+/** The receiver's centre (RF, Hz) from the centre field. */
+const centerRf = () => Number($("center").value) * 1e6 - rxShow();
 const band = () => BANDS[$("band").value] || BANDS[13];
 function bandUi() {
   const b = band();
   $("dccal").style.display = st.c3?.c5 || b.qo ? "none" : "";
+  for (const id of ["qomodel", "qonote", "txfollowl", "c3up"]) $(id).style.display = b.qo ? "" : "none";
+  for (const id of ["cwon", "cwoff", "c3textl"]) $(id).style.display = b.qo ? "none" : "";   // no beacon on the satellite
+  $("c3f").disabled = b.qo && $("txfollow").checked;
+  qoRows();
+  c3Up();
   document.title = `NB ${b.name} transceiver`;
   $("title").textContent = `NB ${b.name} TRX`;
   fillPresets();
@@ -77,11 +94,37 @@ function setBand(key, quiet) {
   store.set("nb.band", key);
   const b = band(), f = b.def.toFixed(3);
   $("center").value = f; $("c3f").value = f;
-  setListen(b.def * 1e6);
   bandUi();
+  if (b.qo) qoMode(true);
+  else setListen(b.def * 1e6);
   applyHint();
   if (!quiet) { log(`band ${b.name}`); applyCenter(); }
 }
+/** The rows of the QO-100 op mode (CW, SSB, the FT8 panel); every row elsewhere. */
+function qoRows() {
+  const qo = band().qo, m = $("qomode").value;
+  $("rowcw").style.display = !qo || m === "cw" ? "" : "none";
+  $("rowssb").style.display = !qo || m === "ssb" ? "" : "none";
+  $("rowft8").style.display = qo && m === "ft8" ? "" : "none";
+}
+/** A QO-100 op mode: the receiver's mode and filter, its segment (centre and listen), the rows. */
+function qoMode(quiet) {
+  const q = QO_MODES[$("qomode").value];
+  store.set("nb.qomode", $("qomode").value);
+  $("mode").value = q.mode; fillFilters(); $("bw").value = q.bw;
+  if (st.demod) { const o = demodOptions(); st.demod.setMode(o.mode, o); }
+  $("center").value = q.f.toFixed(3);
+  setListen(q.f * 1e6 - rxShow());
+  qoRows();
+  if (!quiet) applyCenter();
+}
+$("qomode").value = QO_MODES[store.get("nb.qomode")] ? store.get("nb.qomode") : "cw";
+$("qomode").onchange = () => qoMode();
+/** QO-100: the uplink the transmitter goes to, beside F. */
+function c3Up() {
+  if (band().qo) $("c3up").textContent = `↑ ${((Number($("c3f").value) * 1e6 - txShow()) / 1e6).toFixed(6)}`;
+}
+$("txfollow").onchange = () => { $("c3f").disabled = band().qo && $("txfollow").checked; if ($("txfollow").checked) setListen(st.listenHz); };
 $("band").onchange = () => {
   if ($("band").value === "6" && st.s3 && !st.c3?.c5) log("6 cm needs the C5: the S3 and the C3 stop at 2.5 GHz", "err");
   setBand($("band").value);
@@ -238,10 +281,11 @@ $("gain").onchange = applyGain;
 // so the LO had not moved and the page's frequencies were wrong. The stream is restarted instead (well under a second).
 const RETUNE_IN_STREAM = false;
 async function applyCenter() {
+  if (st.demo) { st.centerHz = centerRf(); setListen(st.listenHz); return; }   // ?demo: the synthetic stream follows the centre
   if (!st.s3?.streaming || st.calRunning) return;
   if (!RETUNE_IN_STREAM || $("rate").value !== st.rateKey) { await startStream(); return; }
   try {
-    st.centerHz = await st.s3.retune(Number($("center").value) * 1e6);
+    st.centerHz = await st.s3.retune(centerRf());
     setListen(st.listenHz);
     log(`centre ${(st.centerHz / 1e6).toFixed(6)} MHz (retuned in the stream)`);
   } catch (e) { log("retune: " + e.message, "err"); }
@@ -341,7 +385,7 @@ async function startStream() {
   try {
     if (st.s3.streaming) await st.s3.stop();
     const k = gpsK();
-    const r = await st.s3.start(Number($("center").value) * 1e6 / k, decim, bits, gain);
+    const r = await st.s3.start(centerRf() / k, decim, bits, gain);
     st.fs = r.fs; st.centerNom = r.centerHz; st.centerHz = r.centerHz * k; st.rateKey = $("rate").value; st.s3.retunes = 0;
     st.spec = new Spectrum(FFT_N, Math.max(1, Math.round(st.fs / FFT_N / 15)), bits === 16 ? 32768 : 128, drawSpectrum);
     st.demod = newDemod();
@@ -424,11 +468,16 @@ $("rec").onclick = recStart;
 
 function setListen(hz) {
   st.listenHz = hz;
-  $("listen").value = (hz / 1e6).toFixed(6);
-  $("lfreq").textContent = (hz / 1e6).toFixed(6);
+  const shown = ((hz + rxShow()) / 1e6).toFixed(6);
+  $("listen").value = shown;
+  $("lfreq").textContent = shown;
   if (st.demod) st.demod.setOffset(hz - st.centerHz);
+  if (band().qo && $("txfollow").checked) {                // QO-100: the transmitter follows (the downlink it will land on)
+    $("c3f").value = ((hz + rxShow()) / 1e6).toFixed(6);
+    c3Up(); applyHint();
+  }
 }
-$("listen").onchange = () => setListen(Number($("listen").value) * 1e6);
+$("listen").onchange = () => setListen(Number($("listen").value) * 1e6 - rxShow());
 // Receive mode and filter. CW: +-width/2 around the listen frequency, heard at the pitch. USB: the listen frequency is the
 // suppressed carrier, the filter passes lo .. hi above it.
 const FILTERS = {
@@ -598,9 +647,9 @@ function drawSpectrum(db) {
   // frequency grid: a round step for at most 10 lines, one per 70 CSS px (a phone); the labels go on the axis strip
   const lines = Math.max(3, Math.min(10, Math.floor(W / devicePixelRatio / 70)));
   const step = [10, 20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5].find((s) => v.span / s <= lines);
-  const ticks = [];
-  for (let f = Math.ceil((st.centerHz + v.lo) / step) * step; f < st.centerHz + v.lo + v.span; f += step) {
-    const x = (f - st.centerHz - v.lo) / v.span * W;
+  const ticks = [], sh = rxShow(), c0 = st.centerHz + sh;     // shown frequencies (QO-100: the downlink)
+  for (let f = Math.ceil((c0 + v.lo) / step) * step; f < c0 + v.lo + v.span; f += step) {
+    const x = (f - c0 - v.lo) / v.span * W;
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
     ticks.push([x, f]);
   }
@@ -610,6 +659,11 @@ function drawSpectrum(db) {
   const [pb0, pb1] = st.demod ? st.demod.passband() : [-250, 250];
   ctx.fillStyle = "rgba(255,159,10,0.18)"; ctx.fillRect(lx + pb0 / v.span * W, 0, (pb1 - pb0) / v.span * W, H);
   ctx.strokeStyle = "#ff9f0a"; ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, H); ctx.stroke();
+  if (band().qo && !$("txfollow").checked) {               // QO-100, F by hand: where the own signal comes back (the echo)
+    const tx = (Number($("c3f").value) * 1e6 - rxShow() - st.centerHz - v.lo) / v.span * W;
+    ctx.strokeStyle = "#ff453a"; ctx.setLineDash([4 * devicePixelRatio, 4 * devicePixelRatio]);
+    ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, H); ctx.stroke(); ctx.setLineDash([]);
+  }
   // trace
   ctx.strokeStyle = "#5ac8fa"; ctx.lineWidth = 1.5 * devicePixelRatio; ctx.beginPath();
   for (let x = 0; x < W; x++) { const yy = y(col[x]); x ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); }
@@ -655,8 +709,9 @@ function drawAxis(ticks, step, W, v) {
   c.fillStyle = "#101214"; c.fillRect(0, 0, ax.width, H);
   const sx = ax.width / W;
   c.strokeStyle = "#5a6068"; c.lineWidth = 1;
-  for (let f = Math.ceil((st.centerHz + v.lo) / (step / 5)) * (step / 5); f < st.centerHz + v.lo + v.span; f += step / 5) {
-    const x = (f - st.centerHz - v.lo) / v.span * ax.width;
+  const c0 = st.centerHz + rxShow();
+  for (let f = Math.ceil((c0 + v.lo) / (step / 5)) * (step / 5); f < c0 + v.lo + v.span; f += step / 5) {
+    const x = (f - c0 - v.lo) / v.span * ax.width;
     c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 4 * dpr); c.stroke();
   }
   const dec = step >= 1e5 ? 1 : step >= 1e4 ? 2 : step >= 1e3 ? 3 : step >= 100 ? 4 : step >= 10 ? 5 : 6;
@@ -706,7 +761,7 @@ $("preset").onchange = async () => {
   const opt = [...$("rate").options].find((o) => o.value.startsWith(decim + ","));
   if (opt) $("rate").value = opt.value;
   if (Number(decim) <= 64) $("zoom").value = "1";
-  setListen(Number(listen) * 1e6);
+  setListen(Number(listen) * 1e6 - rxShow());
   await applyCenter();                                    // restart the stream on the new centre
 };
 
@@ -949,14 +1004,14 @@ function parseCwLine(l) {
   return m ? { fkhz: Number(m[1]), amp: Number(m[2]), wpm: Number(m[3]), text: m[4].trim(), nco: n ? Number(n[1]) : null } : null;
 }
 /** The C3 row's F (true MHz) on the TCXO's scale, for CW SET F. */
-const c3Fnom = () => (Number($("c3f").value) / gpsK()).toFixed(6);
+const c3Fnom = () => ((Number($("c3f").value) * 1e6 - txShow()) / 1e6 / gpsK()).toFixed(6);
 /** The NCO for the row's F: the LO below the transponder on QO-100, else 20 kHz (also back after QO-100). */
 const c3Nco = () => ncoFor(Number(c3Fnom()) * 1e6, band().qo);
 /** False (and says why) when the row's F, with an emission bw Hz wide above it, may not go to the QO-100 uplink. */
 function qoOk(bw = 0) {
   if (!band().qo) return true;
-  const f = Number($("c3f").value) * 1e6, why = qoRefuse(f, f + bw);
-  if (why) log(`QO-100: F ${$("c3f").value} MHz${bw ? ` + ${bw} Hz` : ""} is ${why}`, "err");
+  const f = Number($("c3f").value) * 1e6 - txShow(), why = qoRefuse(f, f + bw);
+  if (why) log(`QO-100: uplink ${(f / 1e6).toFixed(6)} MHz${bw ? ` + ${bw} Hz` : ""} is ${why}`, "err");
   return !why;
 }
 function c3pending() {
@@ -973,6 +1028,7 @@ function c3pending() {
 }
 function applyHint() { $("c3set").classList.toggle("hint", !!st.c3 && c3pending().length > 0); }
 for (const id of ["c3f", "c3amp", "c3text", "c3wpm"]) $(id).addEventListener("input", applyHint);
+$("c3f").addEventListener("input", c3Up);
 
 // ▼ ▲ around a number input, by its step (phones have no spinners); held = repeats, one change event on release.
 // Frequencies keep their decimals (2320.050, not 2320.05), also when typed.
@@ -1332,7 +1388,7 @@ bridgeReady.then((b) => { if (!b && !("serial" in navigator)) log("Without the b
 
 // ?demo: no board; a synthetic stream (noise and a keyed tone 1 kHz above the centre) to check the page and the audio
 if (new URLSearchParams(location.search).has("demo")) {
-  st.fs = 62500; st.centerHz = Number($("center").value) * 1e6;
+  st.fs = 62500; st.centerHz = centerRf(); st.demo = true;
   st.spec = new Spectrum(FFT_N, 1, 32768, drawSpectrum);
   st.demod = newDemod();
   setListen(st.centerHz + 1000);

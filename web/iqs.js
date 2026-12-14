@@ -29,6 +29,8 @@ export function tuning(centerHz, prof = PROFILES.s3) {
  *  the LO goes below the transponder, LO = QO_LO_HZ: the LO leakage (no DC calibration without the S3) and the I/Q image
  *  (LO - NCO) then fall outside it, and the NCO stays 250-750 kHz (the firmware takes up to 900 kHz). Elsewhere 20 kHz as ever. */
 export const QO_LO_HZ = 2399.75e6, NCO_DEFAULT = 20000;
+/** QO-100 NB: downlink = uplink + QO_SHIFT_HZ (10489.5-10490.0 MHz down for 2400.0-2400.5 up). */
+export const QO_SHIFT_HZ = 8089.5e6;
 export function ncoFor(fHz, qo) { return qo ? Math.round(fHz - QO_LO_HZ) : NCO_DEFAULT; }
 /** Why an emission from f0 to f1 (Hz) may not go to the QO-100 NB uplink, or "" when it may: the beacons' slots are left free
  *  (10489.500-.505 and 10489.995-10490.000 at the edges, the PSK beacon 10489.745-.755 = uplink 2400.245-2400.255). */

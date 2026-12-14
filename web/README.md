@@ -27,7 +27,13 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
 - **ESP32-C5** (`c5nb`): one port takes both the S3 row (RX) and the C3 row (TX). Half duplex: a TX command stops the
   stream, it comes back 0.6 s after a setting or after the transmission ends. Rate 62.5 kS/s, manual gain 0–89 (no AGC on the
   C5), no Calibrate DC. **Band** 13 / 6 cm sets the presets and the defaults; 6 cm only on the C5.
-- **Band QO-100 ↑** (uplink 2400.000–2400.500 MHz, not tried on the satellite yet): the transmitter's LO goes to 2399.750 MHz,
+- **Band QO-100** (a split station, not tried on the satellite yet): **every frequency on the page is the downlink**
+  (10489.5–10490.0: centre, listen, scale, presets, F); the transmitter goes to the uplink 8089.5 MHz lower (shown as ↑ beside
+  F). **op CW / SSB / FT8** sets the receiver's mode and filter, a bandplan segment (CW 10489.525, SSB 10489.700, FT8 10489.540)
+  and the rows shown (FT8: a panel for FT8web, coming). **= listen**: the transmitter follows the listen frequency (tap, drag,
+  presets); off, F by hand and a dashed red line where the own signal comes back. Presets for the three beacons (RX only).
+  No beacon (CW ON) here. Until the RTL-SDR receiver is in the page the S3 / C5 hears the uplink on the bench, shown as the
+  downlink. The transmitter's LO goes to 2399.750 MHz,
   below the NB transponder (`CW SET NCO` = F − 2399.750 MHz, 255–745 kHz; 20 kHz again on 13 / 6 cm), so its LO leakage and the
   I/Q image fall outside it and Calibrate DC is hidden. F is refused outside 2400.005–2400.495 and on the PSK beacon's slot
   2400.245–2400.255 (SSB: F to F + 3 kHz); CW ON only warns (a beacon into a dummy load only). The downlink is heard on another

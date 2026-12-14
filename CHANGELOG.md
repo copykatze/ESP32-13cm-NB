@@ -19,7 +19,8 @@ version that was current when they came out.
 - **Speech processor COMP** 0–15 dB (envelope clipper, about +5 / +8 dB talk power at 6 / 12 dB), with an input meter and a
   noise gate.
 - **Record:** saves the I/Q of the stream for N seconds as `.cf32` + `.json`, e.g. on a phone in the field.
-- **QO-100 uplink** (band **QO-100 ↑**, not tried on the satellite yet): the C3 (or the C5) puts its LO at 2399.750 MHz, below
+- **QO-100 profile** (band **QO-100**, not tried on the satellite yet): the page shows the downlink everywhere, op **CW / SSB /
+  FT8** with bandplan presets and the beacons, the transmitter follows the listen frequency (**= listen**). The C3 (or the C5) puts its LO at 2399.750 MHz, below
   the NB transponder (NCO 255–745 kHz), so its LO leakage and image stay outside it without Calibrate DC; F only in
   2400.005–2400.495 and off the PSK beacon's slot 2400.245–2400.255. The downlink is heard elsewhere.
 - **GPS** correction from a 1 PPS on the S3 (needs the ESP-SDR fork's branch `nb-gps`, not tried on hardware yet).
