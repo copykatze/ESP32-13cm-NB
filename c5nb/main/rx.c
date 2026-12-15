@@ -22,9 +22,9 @@
  * by (-j)^n so that the centre, IN_RATE / 4 above the LO, comes to 0 Hz (the LO leakage and the receiver's 1/f hump go to
  * -IN_RATE / 4), then three halfbands each decimating by 2: 62.5 kS/s. Each stage has slots of its own among the 8 inputs of an
  * output (HB1 odd, HB2 2 mod 4, HB3 4 mod 8, the output into its frame at 0 mod 8), so that no input period holds more than one
- * of them; a byte of CRC and a byte to USB go into most slots. A weaker comb 244.14 Hz apart on the LO (IN_RATE / 2048: a frame
- * of 256 outputs) is left. 1 MS/s did not fit (2026-12-08: an estimator read takes 66 cycles, the rest of an input's work about
- * 100, the stages on average 100 more, of 240). The boxcar lets signals at multiples of IN_RATE from the centre in at -26 dB at
+ * of them; a byte of CRC and a byte to USB go into most slots, and a frame's header a word a slot (see iqs_loop); no read is
+ * later than 7 cycles once the chain has filled. 1 MS/s did not fit (2026-12-08: an estimator read takes 66 cycles, the rest of
+ * an input's work about 100, the stages on average 100 more, of 240). The boxcar lets signals at multiples of IN_RATE from the centre in at -26 dB at
  * the band's edge (+-25 kHz), less nearer the centre.
  *
  * Commands, as ESP-SDR (fw/esp-sdr/docs/iq-stream.md), so that the page and tools/iqs_record.py need only the rate and the LO
@@ -195,6 +195,14 @@ static void __attribute__((noinline)) IRAM_ATTR iqs_loop(uint32_t bits, uint32_t
     uint32_t head = 0, tail = 0, commit = 0, crc_pos = 0, crc = 0xFFFFFFFFu, chunk = 0;
     uint32_t frame_n = 0, frame_end = 0, skip = 0;            /* samples in the open frame; skip: samples of a dropped frame */
     bool open = false, crc_due = false, drop_flag = false;
+    /* the open frame's header: its fields set at the open, copied into the ring a word a slot from hdr_pos (hdr_n bytes so far)
+     * ahead of the CRC (head stays a multiple of 4: a word never wraps). All of it in one slot overran it by 330 cycles, and the
+     * reads late after it turned the LO's leakage into a pulse every frame (lines 244 Hz apart on the LO; 2026-12-15: the pulse
+     * 19-27 dB less, the lines gone) */
+    union { uint8_t b[FRAME_HDR]; uint32_t w[FRAME_HDR / 4u]; } hd = {.b = {'I', 'Q', 'S', '1', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                                                        (uint8_t)spf, (uint8_t)(spf >> 8), (uint8_t)bits, 0,
+                                                                        (uint8_t)DECIM, 0, 0, (uint8_t)sh}};
+    uint32_t hdr_pos = 0, hdr_n = FRAME_HDR;
     memset(tpl_i, 0, sizeof(tpl_i));
     memset(tpl_q, 0, sizeof(tpl_q));
     memset(&h1, 0, sizeof(h1));
@@ -215,8 +223,10 @@ static void __attribute__((noinline)) IRAM_ATTR iqs_loop(uint32_t bits, uint32_t
         iqe_read(&si, &sq);
         if (IQS_PROF) prof_rd += esp_cpu_get_cycle_count() - c;
         c -= t;
-        if (c > late_max) late_max = c;
-        if (c >= SLOT) ++late;
+        if (s >= 256u) {                                      /* the start (the chain filling) is late by up to 480 */
+            if (c > late_max) late_max = c;
+            if (c >= SLOT) ++late;
+        }
         t += SLOT;
         int32_t vi = clampv(si - pi, 32767), vq = clampv(sq - pq, 32767);
         pi = si;
@@ -295,18 +305,12 @@ static void __attribute__((noinline)) IRAM_ATTR iqs_loop(uint32_t bits, uint32_t
                         idx += 1;
                         goto usb;
                     }
-                    uint8_t hd[FRAME_HDR] = {'I', 'Q', 'S', '1', (uint8_t)seq, (uint8_t)(seq >> 8), (uint8_t)(seq >> 16),
-                                             (uint8_t)(seq >> 24)};
-                    for (int k = 0; k < 8; ++k) hd[8 + k] = (uint8_t)(idx >> (8 * k));
-                    hd[16] = (uint8_t)spf;
-                    hd[17] = (uint8_t)(spf >> 8);
-                    hd[18] = (uint8_t)bits;
-                    hd[19] = drop_flag ? 2u : 0u;
-                    hd[20] = (uint8_t)DECIM;
-                    hd[21] = 0;
-                    hd[22] = 0;
-                    hd[23] = (uint8_t)sh;
-                    for (int k = 0; k < FRAME_HDR; ++k) fifo[(head + k) & M] = hd[k];
+                    hd.w[1] = seq;                            /* little endian */
+                    hd.w[2] = (uint32_t)idx;
+                    hd.w[3] = (uint32_t)(idx >> 32);
+                    hd.b[19] = drop_flag ? 2u : 0u;
+                    hdr_pos = head;
+                    hdr_n = 0;
                     head += FRAME_HDR;
                     ++seq;
                     drop_flag = false;
@@ -338,6 +342,10 @@ static void __attribute__((noinline)) IRAM_ATTR iqs_loop(uint32_t bits, uint32_t
     usb:
         if (IQS_PROF) prof_stage += esp_cpu_get_cycle_count() - cp;
         if (ph != 4u) {
+            if (hdr_n < FRAME_HDR && (ph & 3u) != 2u) {       /* the header ahead of the CRC (one byte a slot), not with HB2 */
+                *(uint32_t *)(fifo + ((hdr_pos + hdr_n) & M)) = hd.w[hdr_n / 4u];
+                hdr_n += 4u;
+            }
             if (crc_due || open) {                            /* a byte into the CRC */
                 const uint32_t lim_pos = crc_due ? frame_end : head;
                 if (crc_pos != lim_pos) {
