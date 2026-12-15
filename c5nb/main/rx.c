@@ -24,8 +24,8 @@
  * output (HB1 odd, HB2 2 mod 4, HB3 4 mod 8, the output into its frame at 0 mod 8), so that no input period holds more than one
  * of them; a byte of CRC and a byte to USB go into most slots, and a frame's header a word a slot (see iqs_loop); no read is
  * later than 7 cycles once the chain has filled. 1 MS/s did not fit (2026-12-08: an estimator read takes 66 cycles, the rest of
- * an input's work about 100, the stages on average 100 more, of 240). The boxcar lets signals at multiples of IN_RATE from the centre in at -26 dB at
- * the band's edge (+-25 kHz), less nearer the centre.
+ * an input's work about 100, the stages on average 100 more, of 240). The boxcar lets signals at multiples of IN_RATE from the
+ * centre in at -26 dB at the band's edge (+-25 kHz), less nearer the centre.
  *
  * Commands, as ESP-SDR (fw/esp-sdr/docs/iq-stream.md), so that the page and tools/iqs_record.py need only the rate and the LO
  * plan of the C5 (IN_RATE / 4 instead of 4 MHz):
