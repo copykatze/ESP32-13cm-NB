@@ -1,6 +1,6 @@
 {
   "name": "NB 13 + 6 cm TRX: ESP32-C5 (c5nb)",
-  "version": "v0.4-17-gc1d710f",
+  "version": "v0.4-41-g62bd9f2",
   "new_install_prompt_erase": true,
   "builds": [
     {
