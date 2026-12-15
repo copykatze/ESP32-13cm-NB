@@ -2,6 +2,7 @@
 // or the ESP32-C5 NB transceiver (c5nb) on one port, 13 cm and 6 cm, which takes both rows (half duplex).
 import { S3Radio, WsPort, pllActual, PROFILES, ncoFor, qoRefuse, qoAmpRefuse, QO_AMP_MAX, QO_SHIFT_HZ } from "./iqs.js";
 import { Spectrum, Demod, TxChain, TestTones, Resampler } from "./dsp.js";
+import { RtlRadio, isRtl, RTL_USB, LNB_LO_HZ } from "./rtl.js";
 import { locToLatLon, latLonToLoc, distBearing } from "./geo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -82,6 +83,7 @@ function bandUi() {
   $("dccal").style.display = st.c3?.c5 || b.qo ? "none" : "";
   for (const id of ["qomodel", "qonote", "txfollowl", "c3up"]) $(id).style.display = b.qo ? "" : "none";
   for (const id of ["cwon", "cwoff", "c3textl"]) $(id).style.display = b.qo ? "none" : "";   // no beacon on the satellite
+  rtlUi();
   $("c3f").disabled = b.qo && $("txfollow").checked;
   qoRows();
   c3Up();
@@ -133,7 +135,8 @@ function c3Up() {
 }
 $("txfollow").onchange = () => { $("c3f").disabled = band().qo && $("txfollow").checked; if ($("txfollow").checked) setListen(st.listenHz); };
 $("band").onchange = () => {
-  if ($("band").value === "6" && st.s3 && !st.c3?.c5) log("6 cm needs the C5: the S3 and the C3 stop at 2.5 GHz", "err");
+  if ($("band").value === "6" && st.s3 && !st.c3?.c5 && !st.s3.rtl) log("6 cm needs the C5: the S3 and the C3 stop at 2.5 GHz", "err");
+  if ($("band").value !== "qo" && st.s3?.rtl) log("the RTL-SDR receives QO-100 only: connect the S3 / C5 for 13 / 6 cm", "err");
   setBand($("band").value);
   ft8PanelAuto();
 };
@@ -144,6 +147,7 @@ function disconnectedS3() {
   st.s3 = null; st.pps = null; st.ppsGood = null; st.gps = null; st.centerNom = 0;
   $("gpsl").style.display = "none"; $("gpsinfo").textContent = "";
   $("s3conn").textContent = "Connect S3"; $("s3info").textContent = "not connected"; $("s3info").className = "stat";
+  rtlUi();
   $("start").disabled = true; streamUi(false);
   if (st.c3?.c5) disconnectedC3();
   boardUi();
@@ -152,16 +156,22 @@ function disconnectedS3() {
 /** The rows' names, the rate list and the gain range follow the receiver (S3 or C5). One Connect button finds the boards
  *  (the C5, or the S3 and the C3); a connected board shows its Disconnect button. */
 const RATES_S3 = $("rate").innerHTML;
+// the RTL-SDR's rates (2.048 MS/s / 4 .. 128), valued as the S3's decimations of 16 MS/s, so the presets' rates fit
+const RATES_RTL = '<option value="32,8">512 kS/s · whole transponder</option><option value="64,8">256 kS/s</option>' +
+  '<option value="128,8">128 kS/s</option><option value="256,8" selected>64 kS/s</option><option value="512,8">32 kS/s</option>' +
+  '<option value="1024,8">16 kS/s</option>';
 function boardUi() {
   const c5 = !!st.c3?.c5;
   $("s3conn").style.display = st.s3 ? "" : "none";
   $("c3conn").style.display = st.c3 && !c5 ? "" : "none";
   $("autoconn").style.display = st.s3 && st.c3 ? "none" : "";
-  if (c5 !== (st.ratesC5 || false)) {
-    st.ratesC5 = c5;
-    $("rate").innerHTML = c5 ? '<option value="8,16" selected>62.5 kS/s · 16 bit</option><option value="8,8">62.5 kS/s · 8 bit</option>' : RATES_S3;
+  const rates = c5 ? "c5" : st.s3?.rtl ? "rtl" : "s3";
+  if (rates !== (st.rates || "s3")) {
+    st.rates = rates;
+    $("rate").innerHTML = rates === "c5" ? '<option value="8,16" selected>62.5 kS/s · 16 bit</option><option value="8,8">62.5 kS/s · 8 bit</option>'
+      : rates === "rtl" ? RATES_RTL : RATES_S3;
   }
-  $("gain").max = (c5 ? PROFILES.c5 : PROFILES.s3).gainMax;
+  $("gain").max = (st.s3?.rtl ? st.s3.prof : c5 ? PROFILES.c5 : PROFILES.s3).gainMax;
   // the C5 has no AGC in its firmware (GAIN HARDWARE would only fix the gain at 50): manual gain only, until its overload
   // threshold is measured
   const auto = $("gainmode").querySelector('option[value="auto"]');
@@ -202,6 +212,51 @@ $("s3conn").onclick = async () => {
   if (bridge?.ports?.c5 && !bridge.ports.s3) { await connectC5(await pickPort("c5")).catch((e) => log("C5: " + e.message, "err")); return; }
   try { await connectS3(await pickPort("s3")); } catch (e) { log("S3: " + e.message, "err"); }
 };
+
+/* ------------------------------------------------------------ RTL-SDR (QO-100 downlink)
+ * On the QO-100 band an RTL-SDR with an LNB takes the receiver's row (st.s3: RtlRadio, see rtl.js) over WebUSB; the C3 / C5
+ * transmits on the uplink beside it (full duplex). The LNB's LO (with the LNB's and the dongle's errors) is set by hand. */
+function rtlUi() {
+  const qo = band().qo, rtl = !!st.s3?.rtl;
+  $("rtlconn").style.display = qo && navigator.usb && !st.s3 ? "" : "none";
+  $("lnbl").style.display = qo && (rtl || (!st.s3 && navigator.usb)) ? "" : "none";   // to set before connecting too
+  $("qonote").textContent = rtl ? "↓ downlink · RX RTL-SDR" : "↓ downlink shown · RX on the bench (uplink)";
+}
+function lnbLo() {
+  const v = Number($("lnblo").value) * 1e6;
+  return v > 9e9 && v < 11e9 ? v : LNB_LO_HZ;
+}
+$("lnblo").value = (Number(store.get("nb.lnblo")) || LNB_LO_HZ / 1e6).toFixed(6);
+$("lnblo").onchange = () => {
+  $("lnblo").value = (lnbLo() / 1e6).toFixed(6);
+  store.set("nb.lnblo", $("lnblo").value);
+  if (st.s3?.rtl) { st.s3.lnbLo = lnbLo(); if (st.s3.streaming) startStream(); }
+};
+async function connectRtl(dev) {
+  if (st.s3) throw new Error(`the ${st.s3.prof.name} is connected: disconnect it first (one receiver at a time)`);
+  const r = new RtlRadio(onSamples, (l) => log(l, "err"), () => { streamUi(false); });
+  try {
+    await r.open(dev);
+  } catch (e) {
+    await r.close();
+    throw new Error(e.message + (/claim|access/i.test(e.message) ? " (Linux: is dvb_usb_rtl28xxu blacklisted and the udev rule there?)" : ""));
+  }
+  r.lnbLo = lnbLo();
+  st.s3 = r;
+  $("s3info").textContent = r.info; $("s3info").className = "stat ok";
+  $("s3conn").textContent = "Disconnect RTL-SDR";
+  $("start").disabled = false;
+  if ($("gainmode").value === "man" && Number($("gain").value) > r.prof.gainMax) $("gain").value = 40;
+  boardUi(); rtlUi();
+  log(`RTL-SDR connected (QO-100 downlink, LNB LO ${$("lnblo").value} MHz)`, "ok");
+}
+$("rtlconn").onclick = async () => {
+  try { await connectRtl(await navigator.usb.requestDevice({ filters: RTL_USB })); }
+  catch (e) { if (e.name !== "NotFoundError") log("RTL-SDR: " + e.message, "err"); }    // NotFoundError: the chooser cancelled
+};
+navigator.usb?.addEventListener("disconnect", (e) => {
+  if (st.s3?.rtl && e.device === st.s3.port) { log("RTL-SDR gone (USB)", "err"); st.s3.close().catch(() => {}); disconnectedS3(); }
+});
 
 /* ------------------------------------------------------------ C5 (c5nb): receiver and transmitter on one port
  * The C5 takes the S3 row (st.s3: S3Radio with PROFILES.c5) and the C3 row (st.c3: the same port, the C3's commands). It has one
@@ -960,6 +1015,10 @@ async function probe(port) {
 $("autoconn").onclick = async () => {
   $("autoconn").disabled = true;
   try {
+    if (band().qo && !st.s3 && navigator.usb) {              // QO-100: an RTL-SDR this page may use is the receiver
+      const d = (await navigator.usb.getDevices()).find(isRtl);
+      if (d) await connectRtl(d).catch((e) => log("RTL-SDR: " + e.message, "err"));
+    }
     await bridgeReady;
     if (bridge) {
       if (bridge.ports?.c5 && !st.s3 && !st.c3) { await connectC5(await pickPort("c5")).catch((e) => log("C5: " + e.message, "err")); return; }
@@ -987,7 +1046,7 @@ $("autoconn").onclick = async () => {
       log(`still missing (or the C5): ${[!st.s3 && "S3", !st.c3 && "C3"].filter(Boolean).join(", ")} – allow its port in the dialog (once; Chrome remembers it)`);
       try { await tryPorts([await navigator.serial.requestPort({ filters: [ESPRESSIF] })]); } catch (e) { /* chooser cancelled */ }
     }
-    log(st.c3?.c5 ? "auto connect: C5 connected" : `auto connect: S3 ${st.s3 ? "connected" : "not found"}, C3 ${st.c3 ? "connected" : "not found"}`, st.s3 && st.c3 ? "ok" : "");
+    log(st.c3?.c5 ? "auto connect: C5 connected" : `auto connect: ${st.s3?.prof.name ?? "S3"} ${st.s3 ? "connected" : "not found"}, C3 ${st.c3 ? "connected" : "not found"}`, st.s3 && st.c3 ? "ok" : "");
   } finally {
     $("autoconn").disabled = false;
   }

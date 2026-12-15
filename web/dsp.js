@@ -94,7 +94,7 @@ export function lowpass(taps, cutoff, fs) {
 }
 
 /** Complex FIR with decimation; history kept across calls. */
-class Decimator {
+export class Decimator {
   constructor(h, d) {
     this.h = h; this.d = d;
     this.n = h.length;

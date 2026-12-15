@@ -1,8 +1,9 @@
 // Node tests of the page's protocol and DSP modules.
 //   node web/test/test.mjs [recording.cf32]     (default build/rx/iqs_cw.cf32: the C3 CW beacon recorded by tools/iqs_record.py)
 import { readFileSync } from "node:fs";
-import { IqsParser, crc32, tuning, pllActual, PROFILES, ncoFor, qoRefuse, qoAmpRefuse, QO_LO_HZ } from "../iqs.js";
+import { IqsParser, crc32, tuning, pllActual, PROFILES, ncoFor, qoRefuse, qoAmpRefuse, QO_LO_HZ, QO_SHIFT_HZ } from "../iqs.js";
 import { Spectrum, CwDemod, Demod, Fft, TxChain, TestTones, Resampler } from "../dsp.js";
+import { RtlRadio, RTL_FS, LNB_LO_HZ } from "../rtl.js";
 import { locToLatLon, latLonToLoc, distBearing } from "../geo.js";
 
 let fails = 0;
@@ -278,6 +279,54 @@ check(e3 < 0.05 * demod2.level, `2 kHz off: level ${(e3 / demod2.level).toExpone
   const d = 2 * fout / fin;                                       // the cubic runs two input samples behind (its 3-sample history)
   let err = 0; for (let k = 10; k < y.length; k++) err = Math.max(err, Math.abs(y[k] - Math.sin(2 * Math.PI * f * (k - d) / fout)));
   check(Math.abs(y.length - N * fout / fin) < 3 && err < 0.06, `Resampler 7812.5 -> 12000: ${y.length} samples of ${(N * fout / fin).toFixed(0)}, max error ${err.toFixed(3)} (cubic)`);
+}
+
+// the RTL-SDR on QO-100: a fake dongle whose PLL rounds the LO; a tone 1 kHz above the PSK beacon (IF 739.751 MHz) comes out
+// 1 kHz above the centre 10489.750, one 400 kHz away (outside the 64 kS/s stream) is filtered out; the rates keep up
+{
+  const fsIn = RTL_FS, toneIf = 10489.751e6 - LNB_LO_HZ, farIf = toneIf + 400e3;
+  const fake = (lo) => ({
+    lo, n: 0,
+    async setCenterFrequency(f) { this.lo = f - 137; return this.lo; },
+    async setGain() {}, async resetBuffer() {},
+    async readSamples(len) {
+      const u8 = new Uint8Array(2 * len);
+      for (let k = 0; k < len; k++, this.n++) {
+        const t = this.n / fsIn, a = 2 * Math.PI * (toneIf - this.lo) * t, b = 2 * Math.PI * (farIf - this.lo) * t;
+        u8[2 * k] = Math.round(127.5 + 40 * Math.cos(a) + 40 * Math.cos(b));
+        u8[2 * k + 1] = Math.round(127.5 + 40 * Math.sin(a) + 40 * Math.sin(b));
+      }
+      await new Promise((r) => setImmediate(r));
+      return { data: u8.buffer };
+    },
+  });
+  const out = [];
+  const r = new RtlRadio((iq) => out.push(iq));
+  r.dev = fake(); r.fsIn = fsIn;
+  const s = await r.start(10489.75e6 - QO_SHIFT_HZ, 256);
+  while (out.reduce((a, x) => a + x.length / 2, 0) < 40000) await new Promise((res) => setTimeout(res, 1));
+  await r.stop();
+  const iq = new Float32Array(out.reduce((a, x) => a + x.length, 0)); let o = 0; for (const x of out) { iq.set(x, o); o += x.length; }
+  const n = 16384, f = new Fft(n), re = new Float64Array(n), im = new Float64Array(n), skip = 4000;
+  for (let k = 0; k < n; k++) { re[k] = iq[2 * (skip + k)]; im[k] = iq[2 * (skip + k) + 1]; }
+  f.run(re, im);
+  const p = (k) => re[(k + n) % n] ** 2 + im[(k + n) % n] ** 2;
+  let best = 0; for (let k = 1; k < n; k++) if (p(k) > p(best)) best = k;
+  const hz = (best > n / 2 ? best - n : best) * s.fs / n, amp = Math.sqrt(p(best)) / n;
+  let rest = 0; for (let k = 0; k < n; k++) if (Math.abs(k - best) > 3) rest = Math.max(rest, p(k));
+  const spur = 10 * Math.log10(rest / p(best));
+  check(s.fs === 64000 && Math.abs(hz - 1000) < s.fs / n && Math.abs(amp - 40) < 2 && spur < -50,
+        `RTL-SDR: ${s.fs} S/s, tone at ${hz.toFixed(1)} Hz (1000), amplitude ${amp.toFixed(1)} (40), worst other bin ${spur.toFixed(1)} dBc; ${s.reply}`);
+  for (const decim of [32, 1024]) {
+    const q = new RtlRadio(() => {}); q.dev = fake(); q.fsIn = fsIn;
+    await q.start(10489.75e6 - QO_SHIFT_HZ, decim); await q.stop();
+    const blk = new Uint8Array((await fake(739e6).readSamples(fsIn)).data), t0 = performance.now();
+    q._block(blk);
+    const ms = performance.now() - t0;
+    check(ms < 500, `RTL-SDR decim ${decim} (${fsIn / (decim / 8) / 1e3} kS/s): 1 s of samples in ${ms.toFixed(0)} ms`);
+  }
+  let err = ""; try { await new RtlRadio(() => {}).start(2320.05e6); } catch (e) { err = e.message; }
+  check(/QO-100 downlink only/.test(err), `RTL-SDR refuses 13 cm: ${err}`);
 }
 
 console.log(fails ? `${fails} FAILED` : "all passed");

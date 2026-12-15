@@ -44,8 +44,15 @@ every push to `main`). There is no bridge, the page uses Web Serial (Chrome / Ed
   row). The transmitter is fed from a worker's timer: a hidden or covered window does not starve it. Only FT8web's own origins are listened to. FT8web has to stay visible. The panel is
   remembered: it opens by itself with op FT8 and closes with another op. FT8web may also open this page (its "Open NB page").
   A dial from FT8web switches the band here (the QO-100 downlink: profile QO-100, op FT8).
-  No beacon (CW ON) here. Until the RTL-SDR receiver is in the page the S3 / C5 hears the uplink on the bench, shown as the
-  downlink. The transmitter's LO goes to 2399.750 MHz,
+  No beacon (CW ON) here. **Connect RTL-SDR** (RTL2832U + R820T / R828D, e.g. RTL-SDR Blog V3, over WebUSB: Chrome on a
+  computer, not the Android app) takes the receiver's row and hears the satellite through an LNB: IF = downlink − **LNB LO**
+  (default 9750.000000 MHz, kept in this browser; it also holds the LNB's and the dongle's errors: a beacon heard x Hz high →
+  add x). Feed the LNB from an inserter (13–18 V) with a DC block towards the dongle, not from its 4.5 V bias tee. Linux: the
+  DVB driver `dvb_usb_rtl28xxu` blacklisted and librtlsdr's udev rule. The tuner's LO goes 512 kHz below the centre (its DC
+  outside the stream); rates 512 kS/s (the whole transponder) down to 16 kS/s; AGC or manual gain 0–49 dB; the C3 transmits
+  beside it (full duplex). Driver: `vendor/webrtlsdr` (the rtlsdr part of @jtarrio/webrtlsdr 3.0.7, Apache-2.0). Bench test
+  without an LNB: LNB LO 10392.350 puts FM 97.4 MHz on 10489.750. Without the RTL-SDR the S3 / C5 hears the uplink on the
+  bench, shown as the downlink. The transmitter's LO goes to 2399.750 MHz,
   below the NB transponder (`CW SET NCO` = F − 2399.750 MHz, 255–745 kHz; 20 kHz again on 13 / 6 cm), so its LO leakage and the
   I/Q image fall outside it and Calibrate DC is hidden. F is refused outside 2400.005–2400.495 and on the PSK beacon's slot
   2400.245–2400.255 (SSB: F to F + 3 kHz); CW ON only warns (a beacon into a dummy load only). The downlink is heard on another

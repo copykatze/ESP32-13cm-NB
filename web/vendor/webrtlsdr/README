@@ -1,0 +1,2 @@
+RTL-SDR access over WebUSB: the rtlsdr part of @jtarrio/webrtlsdr 3.0.7 (Apache-2.0, LICENSE), dist/ as published on npm
+(errors.js, rtlsdr.js, rtlsdr/*.js; source maps left out). https://github.com/jtarrio/webrtlsdr

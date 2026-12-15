@@ -25,6 +25,7 @@
   input, select, button { background: #2a2e33; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font: inherit; }
   input[type=number] { width: 8em; }
   input.w5 { width: 5em; }
+  input.w9 { width: 9em; }
   #listen { width: 10em; }                 /* 10489.540000 on QO-100 */
   input.w8 { width: 8em; text-transform: uppercase; }
   input.wide { width: 22em; max-width: 100%; text-transform: uppercase; }
@@ -87,15 +88,17 @@
     <span class="stat" id="stinfo">kept in this browser; needed before the page transmits</span>
   </div>
   <div class="row">
-    <b title="receiver: the S3, or the C5">RX</b>
+    <b title="receiver: the S3, the C5, or on QO-100 an RTL-SDR">RX</b>
     <button id="autoconn" title="Find the boards (the C5, or the S3 and the C3) among the ports this page may use (asks for a port only when one is still missing)">Connect</button>
     <button id="s3conn">Connect S3</button>
+    <button id="rtlconn" style="display:none" title="QO-100: an RTL-SDR (RTL2832U + R820T / R828D) with an LNB receives the downlink over WebUSB (Chrome on a computer). Feed the LNB from an inserter (13-18 V) with a DC block towards the dongle, not from the dongle's 4.5 V bias tee. Linux: the DVB driver dvb_usb_rtl28xxu blacklisted and a udev rule for 0bda:2838 (librtlsdr's), else Chrome cannot claim it">Connect RTL-SDR</button>
     <span class="stat" id="s3info">not connected</span>
+    <label id="lnbl" style="display:none" title="The LNB's LO as it truly is: the downlink = IF + this. Holds the LNB's and the dongle's frequency errors together (nominal 9750 MHz; a beacon heard off its frequency by x Hz: add x here). Kept in this browser">LNB LO <input type="number" id="lnblo" class="w9" step="0.000001" value="9750.000000"> MHz</label>
     <label id="gpsl" style="display:none" title="GPS 1 PPS on the S3 (ESP-SDR fork, branch nb-gps): the S3 measures the shared TCXO against the PPS; the page shows true frequencies and gives the S3 and the C3 corrected ones"><input type="checkbox" id="gpscorr" checked> GPS</label>
     <span class="stat" id="gpsinfo"></span>
     <label title="6 cm: the C5 only. QO-100: the page shows the downlink, the transmitter goes to the uplink (its LO below the transponder, the beacons' slots refused)">band <select id="band"><option value="13">13 cm</option><option value="6">6 cm</option><option value="qo">QO-100</option></select></label>
     <label id="qomodel" style="display:none" title="QO-100: what to do; sets the receiver's mode and filter, a segment of the bandplan and the rows shown">op <select id="qomode"><option value="cw">CW</option><option value="ssb">SSB</option><option value="ft8">FT8</option></select></label>
-    <span class="stat" id="qonote" style="display:none" title="QO-100: every frequency on the page is the downlink (10489.5-10490.0); the transmitter is set to the uplink, 8089.5 MHz lower. Until the RTL-SDR receiver is in the page, the S3 / C5 hears the uplink on the bench.">↓ downlink shown · RX on the bench (uplink)</span>
+    <span class="stat" id="qonote" style="display:none" title="QO-100: every frequency on the page is the downlink (10489.5-10490.0); the transmitter is set to the uplink, 8089.5 MHz lower. The S3 / C5 hears the uplink on the bench; an RTL-SDR with an LNB hears the satellite.">↓ downlink shown · RX on the bench (uplink)</span>
     <label>preset <select id="preset">
       <option value="">—</option>
       <optgroup id="bandpresets" label="presets"></optgroup>
