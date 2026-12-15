@@ -45,6 +45,8 @@ first minute of transmitting and 300–450 Hz per 10 s over after that (measured
   Carrier −67 dBc, opposite sideband −69 dBc, IM3 −38 dBc at AMP 100 / −47 dBc at AMP 50.
 - **Receiver on the S3**: gapless I/Q stream with loss detection (ESP-SDR `IQS`), spectrum, waterfall, CW and USB audio,
   presets for the IARU Region 1 beacons (nearest first), DC (LO leakage) calibration of the C3 through the S3.
+- **QO-100 (on the bench)**: uplink from the C3 / C5, downlink from an RTL-SDR + LNB in the page, FT8 / FT4 through FT8web
+  ([QO-100](#qo-100-experimental-not-yet-on-the-satellite)).
 - **Over the air**: the beacon OK0EA (2320.804 MHz, JO70UP) received at 65 km with a 2 dBi Wi-Fi antenna (video below).
 - **Web page** [`web/`](web/README.md): RX + TX (microphone, WAV file, tones, PTT, speech processor COMP), Web Serial or a
   local bridge; tuning by tap or by dragging the spectrum (the listen frequency stays in the middle, as on a WebSDR);
@@ -129,6 +131,29 @@ it takes both the RX and the TX rows, and the **band** selector switches between
 
 The bench C5: a NiceMCU ESP32-C5 Mini and the 48 MHz TCXO board in a printed frame, an SMA bulkhead and a DB4UM
 2–6 GHz log-periodic antenna for both bands. Close-up: [`hw/tcxo-48m`](hw/tcxo-48m/README.md#the-c5-on-the-board).
+
+## QO-100 (experimental, not yet on the satellite)
+
+The page has a **QO-100** band: a split station for the narrowband transponder (uplink 2400.0–2400.5, downlink
+10489.5–10490.0 MHz). **Every frequency on the page is the downlink**; the transmitter is set to the uplink, 8089.5 MHz
+lower (shown as ↑ beside F). Details: [`web/README.md`](web/README.md).
+
+- **Uplink: the C3 (or the C5)** as an exciter. Its LO goes to 2399.750 MHz, below the transponder, so its LO leakage and
+  I/Q image fall outside it (no DC calibration needed). F is refused outside 2400.005–2400.495 and on the PSK beacon's
+  slot. AMP is capped at 20 (C3) / 30 (C5) because of the spur on 2400.000 MHz ([Open issues](#open-issues)): the power for
+  the satellite has to come from an external PA (and a filter).
+- **Downlink: an RTL-SDR** (RTL2832U + R820T / R828D, e.g. RTL-SDR Blog V3) with an ordinary LNB (TCXO or GPS-locked
+  reference), over WebUSB in Chrome on a computer: **Connect RTL-SDR**, **LNB LO** (default 9750 MHz; it also holds the
+  LNB's and the dongle's errors). The LNB is fed from an inserter (13–18 V) with a DC block towards the dongle, not from the
+  dongle's 4.5 V bias tee. Up to 512 kS/s: the whole transponder in one waterfall. Bench-tested with a V3, not yet with an LNB.
+  Without it, the S3 / C5 can hear the uplink on the bench (shown as the downlink).
+- **Full duplex**: the receiver keeps running while transmitting, the own signal comes back as an echo (a red marker shows
+  where).
+- **op CW / SSB / FT8**: CW and SSB from the page; **FT8 / FT4** through [FT8web](https://ft8web.ok1cdj.com) in a panel,
+  which uses this page as its radio (receive audio, tuning, transmit audio). Bench-tested C3 → S3 on the uplink: own FT8
+  and FT4 transmissions decoded.
+- **Not yet**: transmitting to the satellite (the 2400.000 spur), a one-click calibration on the PSK beacon (10489.750),
+  RTL-SDR in the Android app (its WebView has no WebUSB).
 
 ## Firmware
 
