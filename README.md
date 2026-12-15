@@ -1,4 +1,4 @@
-# ESP32 narrowband – CW / SSB on 13 cm (2320 MHz) and 6 cm (5760 MHz) with ESP32 boards
+# ESP32 narrowband – CW / SSB on 13 cm (2320 MHz), 6 cm (5760 MHz) and QO-100 with ESP32 boards
 
 [![Pages](https://github.com/ok1cdj/ESP32-13cm-NB/actions/workflows/pages.yml/badge.svg)](https://ok1cdj.github.io/ESP32-13cm-NB/)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Become%20a%20Supporter-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/ok1cdj)
