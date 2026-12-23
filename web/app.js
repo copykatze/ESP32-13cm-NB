@@ -56,8 +56,8 @@ function log(msg, cls = "") {
  * 13 cm on every receiver; 6 cm only on the C5 (the S3 and the C3 do not reach 5.7 GHz). The band sets the defaults of the
  * centre, the listen frequency and the transmitter's F, the presets and the beacons in the list. */
 const BANDS = {
-  13: { name: "13 cm", fMin: 2300, fMax: 2450, def: 2394.25,
-        presets: [["2394.250,2394.250,256", "test beacon 2394.250"], ["2320.890,2320.804,64", "beacon segment 2320.79–2320.99 (250 kS/s)"]] },
+  13: { name: "13 cm", fMin: 2300, fMax: 2450, def: 2320.05,
+        presets: [["2320.050,2320.050,256", "test beacon 2320.050"], ["2320.890,2320.804,64", "beacon segment 2320.79–2320.99 (250 kS/s)"]] },
   6: { name: "6 cm", fMin: 5650, fMax: 5850, def: 5760.05,
        presets: [["5760.050,5760.050,256", "test beacon 5760.050"], ["5760.900,5760.900,256", "beacon segment, centre 5760.900"]] },
   // QO-100 NB, a split station: every frequency on the page is the downlink (shown = RF + rxShow / txShow); the transmitter

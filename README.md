@@ -4,7 +4,6 @@
 >
 > - C3 beacon: a configurable **pause** between two texts (`CW SET PAUSE`), the long carrier off by default, and
 >   **start at power-up** / **Save** on the page. The C3 image is changed for this, see [web/fw/c3](web/fw/c3/README.md).
-> - The page starts on 2394.250 MHz instead of 2320.050 MHz.
 >
 > The text below is the original's; its links lead to the original page.
 

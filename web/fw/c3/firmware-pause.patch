@@ -1,5 +1,5 @@
 diff --git a/firmware/main/main.c b/firmware/main/main.c
-index db6cb89..469d91f 100644
+index db6cb89..cc31f75 100644
 --- a/firmware/main/main.c
 +++ b/firmware/main/main.c
 @@ -1532,7 +1532,7 @@ static int beacon_run(void) {
@@ -20,7 +20,7 @@ index db6cb89..469d91f 100644
  
  static const cw_cfg_t cw_defaults = {
 -    .autostart = 0, .pa = 0, .amp = 100, .fhz = 2320050000u, .nco_hz = 20000, .wpm = 15, .carrier_s = 10, .rise_100us = 50,
-+    .autostart = 0, .pa = 0, .amp = 100, .fhz = 2394250000u, .nco_hz = 20000, .wpm = 15, .carrier_s = 0, .rise_100us = 50,
++    .autostart = 0, .pa = 0, .amp = 100, .fhz = 2320050000u, .nco_hz = 20000, .wpm = 15, .carrier_s = 0, .rise_100us = 50,
      .text = "VVV DE NOCALL",                /* the host sets the callsign (CW SET TEXT) */
 +    .pause_s = 60,
  };
