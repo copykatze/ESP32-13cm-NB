@@ -142,12 +142,16 @@
     <span class="stat" id="c3info">not connected</span>
     <button id="cwon" disabled>CW ON</button>
     <button id="cwoff" disabled>CW OFF</button>
-    <label>F <input type="number" id="c3f" step="0.001" value="2320.050"> MHz</label>
+    <label>F <input type="number" id="c3f" step="0.001" value="2394.250"> MHz</label>
     <label id="txfollowl" style="display:none" title="QO-100: the transmitter follows the listen frequency (tap, drag, presets); off: F by hand"><input type="checkbox" id="txfollow" checked> = listen</label>
     <span class="stat" id="c3up" style="display:none" title="QO-100: the uplink the transmitter is set to (F - 8089.5 MHz)"></span>
-    <label>AMP <input type="number" id="c3amp" class="w5" min="1" max="480" value="10"> <span class="stat" id="c3dbm"></span></label>
+    <label>AMP <input type="number" id="c3amp" class="w5" min="1" max="480" value="30"> <span class="stat" id="c3dbm"></span></label>
     <label id="c3textl">beacon <input id="c3text" maxlength="64" spellcheck="false" autocapitalize="characters" title="The beacon's Morse text (CW SET TEXT on Apply): A-Z 0-9 / ? . , = - + and spaces, at most 64"></label>
+    <label title="Transmitter off between two beacon texts (CW ON), seconds; 0: no pause (CW SET PAUSE)">pause <input type="number" id="c3pause" class="w5" min="0" max="3600" value="60"> s</label>
+    <label title="Unkeyed carrier after each beacon text, seconds; 0: none (CW SET CARRIER)">carrier <input type="number" id="c3carrier" class="w5" min="0" max="600" value="0"> s</label>
+    <label title="The beacon starts by itself whenever the board gets power (CW SET AUTO). Takes effect with Save"><input type="checkbox" id="c3auto"> start at power-up</label>
     <button id="c3set" disabled>Apply</button>
+    <button id="c3save" disabled title="Apply, then store the settings on the board (CW SAVE): kept without power">Save</button>
     <button id="dccal" disabled title="The C3 sends its LO leakage alone (BDC TEST); the S3 measures it through crosstalk and the DC correction is searched for its minimum. Valid until the C3 resets. Shown with the S3's ceramic antenna next to the C3 only.">Calibrate DC (S3)</button>
     <span class="stat" id="c3dbmnote" title="Measured with the tinySA. C3 (2026-11-10, ±2 dB): linear to AMP 100, P1dB near AMP 150, at most about +12.5 dBm. C5 (2026-12-14, ±1 dB): AMP 10 / 30 / 100 / 300 = −15.6 / −5.1 / +7.4 / +15.9 dBm. QO-100: AMP at most 20 (C3) / 30 (C5), the spur on 2400.000 MHz">dBm at the C3's connector, measured</span>
   </div>
@@ -192,9 +196,10 @@
     <esp-web-install-button manifest="fw/c5/manifest.json"><button slot="activate">Flash C5 (RX + TX, 13 + 6 cm)</button>
       <span slot="unsupported"></span></esp-web-install-button>
     <span class="stat">For boards on the TCXO (C5: 48 MHz). Disconnect the board on this page first.
-      C3: <a href="fw/c3/README.md">ESP32-DATV-SA cw-beacon</a> (PolyForm Noncommercial),
+      C3: <a href="fw/c3/README.md">ESP32-DATV-SA cw-beacon + PAUSE</a> (PolyForm Noncommercial),
       S3: <a href="fw/s3/README.md">ESP-SDR</a> (GPL-3.0),
-      C5: <a href="fw/c5/README.md">c5nb</a> (GPL-3.0)</span>
+      C5: <a href="fw/c5/README.md">c5nb</a> (GPL-3.0).
+      Modified copy, not by OK1CDJ; original: <a href="https://github.com/ok1cdj/ESP32-13cm-NB">ok1cdj/ESP32-13cm-NB</a></span>
   </div>
   <div id="log"></div>
 </main>

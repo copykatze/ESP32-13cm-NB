@@ -1,5 +1,13 @@
 # ESP32 narrowband – CW / SSB on 13 cm (2320 MHz), 6 cm (5760 MHz) and QO-100 with ESP32 boards
 
+> **Modified fork** of [ok1cdj/ESP32-13cm-NB](https://github.com/ok1cdj/ESP32-13cm-NB), changed 2026-12-23. Page: <https://copykatze.github.io/ESP32-13cm-NB/>
+>
+> - C3 beacon: a configurable **pause** between two texts (`CW SET PAUSE`), the long carrier off by default, and
+>   **start at power-up** / **Save** on the page. The C3 image is changed for this, see [web/fw/c3](web/fw/c3/README.md).
+> - The page starts on 2394.250 MHz instead of 2320.050 MHz.
+>
+> The text below is the original's; its links lead to the original page.
+
 [![Pages](https://github.com/ok1cdj/ESP32-13cm-NB/actions/workflows/pages.yml/badge.svg)](https://ok1cdj.github.io/ESP32-13cm-NB/)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Become%20a%20Supporter-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/ok1cdj)
 

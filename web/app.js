@@ -56,8 +56,8 @@ function log(msg, cls = "") {
  * 13 cm on every receiver; 6 cm only on the C5 (the S3 and the C3 do not reach 5.7 GHz). The band sets the defaults of the
  * centre, the listen frequency and the transmitter's F, the presets and the beacons in the list. */
 const BANDS = {
-  13: { name: "13 cm", fMin: 2300, fMax: 2450, def: 2320.05,
-        presets: [["2320.050,2320.050,256", "test beacon 2320.050"], ["2320.890,2320.804,64", "beacon segment 2320.79–2320.99 (250 kS/s)"]] },
+  13: { name: "13 cm", fMin: 2300, fMax: 2450, def: 2394.25,
+        presets: [["2394.250,2394.250,256", "test beacon 2394.250"], ["2320.890,2320.804,64", "beacon segment 2320.79–2320.99 (250 kS/s)"]] },
   6: { name: "6 cm", fMin: 5650, fMax: 5850, def: 5760.05,
        presets: [["5760.050,5760.050,256", "test beacon 5760.050"], ["5760.900,5760.900,256", "beacon segment, centre 5760.900"]] },
   // QO-100 NB, a split station: every frequency on the page is the downlink (shown = RF + rxShow / txShow); the transmitter
@@ -282,7 +282,7 @@ async function connectC5(port) {
     $("s3info").textContent = info; $("s3info").className = "stat ok";
     $("s3conn").textContent = "Disconnect C5"; $("c3conn").textContent = "Disconnect C5";
     $("start").disabled = false;
-    for (const id of ["cwon", "cwoff", "c3set", "ptt", "txbtn", "cwsend"]) $(id).disabled = false;
+    for (const id of ["cwon", "cwoff", "c3set", "c3save", "ptt", "txbtn", "cwsend"]) $(id).disabled = false;
     boardUi();
     await c3send("CW");                                      // its settings (c3.cfg)
     log("C5 connected: receiver and transmitter on one board, half duplex" + ($("band").value === "6" ? ", 6 cm" : ""), "ok");
@@ -891,7 +891,7 @@ function disconnectedC3() {
   clearTimeout(st.c5timer); st.c5resume = false;
   if (c5 && st.s3 === c5) disconnectedS3();
   $("c3conn").textContent = "Connect C3"; $("c3info").textContent = "not connected";
-  for (const id of ["cwon", "cwoff", "c3set", "dccal", "ptt", "txbtn", "cwsend"]) $(id).disabled = true;
+  for (const id of ["cwon", "cwoff", "c3set", "c3save", "dccal", "ptt", "txbtn", "cwsend"]) $(id).disabled = true;
   $("cwsend").classList.remove("on"); $("cwinfo").textContent = "";
   if (st.tx) stopTx();
   boardUi();
@@ -968,8 +968,13 @@ async function connectC3(port) {
     if (c3.lines.some((l) => l.startsWith("CAPS C5NB"))) { await closeC3(c3); return connectC5(port); }
   }
   st.c3 = c3;
+  // the board's own beacon timing into the row; without PAUSE in the firmware the field does nothing
+  if (c3.cfg?.carrier != null) $("c3carrier").value = c3.cfg.carrier;
+  if (c3.cfg?.pause != null) $("c3pause").value = c3.cfg.pause;
+  if (c3.cfg?.auto != null) $("c3auto").checked = c3.cfg.auto === 1;
+  if (c3.cfg?.pause == null) log("this C3 firmware has no PAUSE: flash the one from this page (row FW)", "err");
   $("c3conn").textContent = "Disconnect C3";
-  for (const id of ["cwon", "cwoff", "c3set", "dccal", "ptt", "txbtn", "cwsend"]) $(id).disabled = false;
+  for (const id of ["cwon", "cwoff", "c3set", "c3save", "dccal", "ptt", "txbtn", "cwsend"]) $(id).disabled = false;
   boardUi();
   calHint();
 }
@@ -1084,7 +1089,8 @@ async function c3send(line) {
 // settings ("CW ON 0 ... F <kHz> ... AMP n ... TEXT ..."): Apply lights up while the row differs from them.
 function parseCwLine(l) {
   const m = /\bF ([\d.]+) .*\bAMP (\d+) WPM (\d+)\b.*\bTEXT (.*)$/.exec(l), n = /\bNCO (-?\d+)/.exec(l);
-  return m ? { fkhz: Number(m[1]), amp: Number(m[2]), wpm: Number(m[3]), text: m[4].trim(), nco: n ? Number(n[1]) : null } : null;
+  const num = (key) => { const v = new RegExp(`\\b${key} (\\d+)\\b.*\\bTEXT `).exec(l); return v ? Number(v[1]) : null; };   // null: not in this firmware
+  return m ? { fkhz: Number(m[1]), amp: Number(m[2]), wpm: Number(m[3]), text: m[4].trim(), nco: n ? Number(n[1]) : null, carrier: num("CARRIER"), pause: num("PAUSE"), auto: num("AUTO") } : null;
 }
 /** The C3 row's F (true MHz) on the TCXO's scale, for CW SET F. */
 const c3Fnom = () => ((Number($("c3f").value) * 1e6 - txShow()) / 1e6 / gpsK()).toFixed(6);
@@ -1112,12 +1118,18 @@ function c3pending() {
   if (amp !== cfg?.amp) cmds.push(`CW SET AMP ${amp}`);
   const wpm = Math.round(Number($("c3wpm").value));
   if (wpm !== cfg?.wpm) cmds.push(`CW SET WPM ${wpm}`);
+  for (const [id, key, max] of [["c3carrier", "carrier", 600], ["c3pause", "pause", 3600]]) {
+    const v = Math.max(0, Math.min(max, Math.round(Number($(id).value) || 0)));
+    if (cfg && cfg[key] !== null && v !== cfg[key]) cmds.push(`CW SET ${key.toUpperCase()} ${v}`);
+  }
+  const auto = $("c3auto").checked ? 1 : 0;
+  if (cfg && cfg.auto !== null && auto !== cfg.auto) cmds.push(`CW SET AUTO ${auto}`);
   if (!cfg || Math.abs(fkhz - cfg.fkhz) > (gpsK() !== 1 ? 0.002 : 0.0005)) cmds.push(`CW SET F ${c3Fnom()}`);   // GPS: the ppb wander a little
   if (cfg?.nco !== c3Nco()) cmds.push(`CW SET NCO ${c3Nco()}`);
   return cmds;
 }
 function applyHint() { $("c3set").classList.toggle("hint", !!st.c3 && c3pending().length > 0); }
-for (const id of ["c3f", "c3amp", "c3text", "c3wpm"]) $(id).addEventListener("input", applyHint);
+for (const id of ["c3f", "c3amp", "c3text", "c3wpm", "c3pause", "c3carrier", "c3auto"]) $(id).addEventListener("input", applyHint);
 $("c3f").addEventListener("input", c3Up);
 
 // ▼ ▲ around a number input, by its step (phones have no spinners); held = repeats, one change event on release.
@@ -1185,6 +1197,11 @@ $("cwon").onclick = async () => {
   if (await applyC3()) await c3send("CW ON");
 };
 $("cwoff").onclick = () => c3send("CW OFF");
+$("c3save").onclick = async () => {
+  if (!haveCall() || !(await applyC3())) return;
+  await c3send("CW SAVE");
+  log($("c3auto").checked ? "saved on the board: the beacon starts at every power-up" : "saved on the board: no transmission at power-up", "ok");
+};
 
 // CW SEND: the C3 keys the text once (firmware cw-beacon) and answers CW SENT, or CW SEND STOPPED when a command cut it
 // short (CW OFF stops it). One text at a time.
@@ -1663,7 +1680,7 @@ window.addEventListener("keyup", (e) => {
 window.addEventListener("blur", () => { if (tabPtt) { tabPtt = false; if (st.tx) stopTx(); } });   // the window lost the key
 
 // The flasher (ESP Web Tools) needs Web Serial and free ports: not through a bridge (the Android app, tools/web_bridge.py).
-const HOSTED = "https://ok1cdj.github.io/ESP32-13cm-NB/";
+const HOSTED = "https://copykatze.github.io/ESP32-13cm-NB/";
 // The bridge's protocol version (/bridge.json "version", none before it existed): a newer page may need a newer app.
 const BRIDGE_MIN = 1;
 bridgeReady.then((b) => {

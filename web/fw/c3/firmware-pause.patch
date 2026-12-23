@@ -1,0 +1,107 @@
+diff --git a/firmware/main/main.c b/firmware/main/main.c
+index db6cb89..469d91f 100644
+--- a/firmware/main/main.c
++++ b/firmware/main/main.c
+@@ -1532,7 +1532,7 @@ static int beacon_run(void) {
+  *   CW                      show the settings (CW INFO the same)
+  *   CW ON | OFF             the CW beacon instead of the DVB-S2 one / off (OFF: the transmitter stays off, as after INFO)
+  *   CW SET key value        F f_MHz (carrier), NCO Hz, AMP 1..480, WPM 5..60, TEXT ..., CARRIER s 0..600, RISE ms 0.5..20, PA 0|1,
+- *                           AUTO 0|1 (the CW beacon at power-up)
++ *                           AUTO 0|1 (the CW beacon at power-up), PAUSE s 0..3600 (transmitter off between two cycles)
+  *   CW SAVE | DEFAULTS      the settings into the NVS ("cw"/"cfg") / back to the built-in ones (not saved)
+  *   CW SEND text            the text once (no long carrier) with the beacon's settings: "CW SEND text" when it starts, "CW SENT"
+  *                           when done, "CW SEND STOPPED" when a byte from the host (e.g. CW OFF) or panel input cut it short;
+@@ -1555,11 +1555,13 @@ typedef struct {
+     uint16_t carrier_s;
+     uint16_t rise_100us;                 /* envelope rise / fall time */
+     char text[CW_TEXT_MAX + 1];
++    uint16_t pause_s;                    /* transmitter off between two beacon cycles, 0: none (as without this field) */
+ } cw_cfg_t;                              /* new fields go last: a shorter saved blob still loads (see cw_load) */
+ 
+ static const cw_cfg_t cw_defaults = {
+-    .autostart = 0, .pa = 0, .amp = 100, .fhz = 2320050000u, .nco_hz = 20000, .wpm = 15, .carrier_s = 10, .rise_100us = 50,
++    .autostart = 0, .pa = 0, .amp = 100, .fhz = 2394250000u, .nco_hz = 20000, .wpm = 15, .carrier_s = 0, .rise_100us = 50,
+     .text = "VVV DE NOCALL",                /* the host sets the callsign (CW SET TEXT) */
++    .pause_s = 60,
+ };
+ static cw_cfg_t cw_cfg;
+ static bool cw_on;                       /* the main loop runs the CW beacon instead of the DVB-S2 one */
+@@ -1588,9 +1590,9 @@ static bool cw_save(void) {
+ }
+ 
+ static void cw_say(void) {
+-    say("CW ON %u AUTO %u F %.3f NCO %ld AMP %u WPM %u CARRIER %u RISE %.1f PA %u TEXT %s\r\n", (unsigned)cw_on, (unsigned)cw_cfg.autostart,
++    say("CW ON %u AUTO %u F %.3f NCO %ld AMP %u WPM %u CARRIER %u PAUSE %u RISE %.1f PA %u TEXT %s\r\n", (unsigned)cw_on, (unsigned)cw_cfg.autostart,
+         cw_cfg.fhz / 1e3, (long)cw_cfg.nco_hz, (unsigned)cw_cfg.amp, (unsigned)cw_cfg.wpm, (unsigned)cw_cfg.carrier_s,
+-        cw_cfg.rise_100us / 10.0, (unsigned)cw_cfg.pa, cw_cfg.text);
++        (unsigned)cw_cfg.pause_s, cw_cfg.rise_100us / 10.0, (unsigned)cw_cfg.pa, cw_cfg.text);
+ }
+ 
+ /* The LO for the settings (kHz), 0 when the carrier or the LO is outside the band. */
+@@ -1720,12 +1722,14 @@ static int cw_start(const cw_cfg_t *cfgp, bool once) {
+     free(tabs);
+     free(ramp);
+     free(runs);
+-    if (why == 6) say("CW SENT late %lu of %lu samples\r\n", (unsigned long)c.late, (unsigned long)(c.blocks * CW_BLOCK));
++    if (why == 6 && cfgp == &cw_cfg) say("CW PAUSE %u s late %lu of %lu samples\r\n", (unsigned)cfg.pause_s, (unsigned long)c.late, (unsigned long)(c.blocks * CW_BLOCK));
++    else if (why == 6) say("CW SENT late %lu of %lu samples\r\n", (unsigned long)c.late, (unsigned long)(c.blocks * CW_BLOCK));
+     else say("%s %s late %lu of %lu samples\r\n", once ? "CW SEND STOPPED" : "CW END", why == 3 ? "host" : "panel",
+              (unsigned long)c.late, (unsigned long)(c.blocks * CW_BLOCK));
+     return why;
+ }
+-static int cw_run(void) { return cw_start(&cw_cfg, false); }
++/* With a pause one cycle at a time (returns 6: the main loop waits), without one repeated until a byte or panel input. */
++static int cw_run(void) { return cw_start(&cw_cfg, cw_cfg.pause_s > 0); }
+ 
+ /* CW SEND text: once, with the beacon's settings and no long carrier. Blocks like the beacon; a byte from the host stops it. */
+ static void cw_send(const char *text) {
+@@ -1750,7 +1754,7 @@ static void cw_command(const char *arg) {
+         cw_say();
+         if (cw_on) {                                                 /* the command's byte stopped the beacon: on again */
+             host_seen = false;
+-            beacon_restart = true;
++            beacon_restart = cw_cfg.pause_s == 0;        /* a question does not cut a PAUSE short */
+         }
+         return;
+     }
+@@ -1792,6 +1796,7 @@ static void cw_command(const char *arg) {
+         else if (CW_KEY("AMP")) { ok = ok && x >= 1 && x <= 480; c.amp = ok ? (uint16_t)x : c.amp; }
+         else if (CW_KEY("WPM")) { ok = ok && x >= 5 && x <= 60; c.wpm = ok ? (uint8_t)x : c.wpm; }
+         else if (CW_KEY("CARRIER")) { ok = ok && x >= 0 && x <= 600; c.carrier_s = ok ? (uint16_t)x : c.carrier_s; }
++        else if (CW_KEY("PAUSE")) { ok = ok && x >= 0 && x <= 3600; c.pause_s = ok ? (uint16_t)x : c.pause_s; }
+         else if (CW_KEY("RISE")) { ok = ok && x >= 0.5 && x <= 20; c.rise_100us = ok ? (uint16_t)lround(x * 10) : c.rise_100us; }
+         else if (CW_KEY("PA")) { ok = ok && (x == 0 || x == 1); c.pa = ok ? (uint8_t)x : c.pa; }
+         else if (CW_KEY("AUTO")) { ok = ok && (x == 0 || x == 1); c.autostart = ok ? (uint8_t)x : c.autostart; }
+@@ -1802,11 +1807,11 @@ static void cw_command(const char *arg) {
+                 for (size_t i = 0; v[i]; ++i) c.text[i] = (v[i] >= 'a' && v[i] <= 'z') ? (char)(v[i] - 'a' + 'A') : v[i];
+             }
+         } else {
+-            say("ERR CW SET F|NCO|AMP|WPM|TEXT|CARRIER|RISE|PA|AUTO value\r\n");
++            say("ERR CW SET F|NCO|AMP|WPM|TEXT|CARRIER|PAUSE|RISE|PA|AUTO value\r\n");
+             return;
+         }
+ #undef CW_KEY
+-        if (!ok) { say("ERR CW SET %.*s: F 2300..2450 MHz, NCO +-1e6 Hz, AMP 1..480, WPM 5..60, TEXT <= %u, CARRIER 0..600 s, RISE 0.5..20 ms, PA / AUTO 0|1\r\n", (int)klen, k, CW_TEXT_MAX); return; }
++        if (!ok) { say("ERR CW SET %.*s: F 2300..2450 MHz, NCO +-1e6 Hz, AMP 1..480, WPM 5..60, TEXT <= %u, CARRIER 0..600 s, PAUSE 0..3600 s, RISE 0.5..20 ms, PA / AUTO 0|1\r\n", (int)klen, k, CW_TEXT_MAX); return; }
+         if (cw_on && !cw_lo_khz(&c)) { say("ERR CW frequency: carrier and LO within %u..%u MHz\r\n", TX_FMIN_KHZ / 1000u, TX_FMAX_KHZ / 1000u); return; }
+         cw_cfg = c;
+     } else {
+@@ -2256,6 +2261,8 @@ void app_main(void) {
+                 }
+             } else if (why == 4) {
+                 panel_wake();
++            } else if (why == 6) {               /* CW beacon with PAUSE: the transmitter is off until then */
++                resume_at = esp_timer_get_time() + cw_cfg.pause_s * INT64_C(1000000);
+             } else if (why == 5) {               /* BDC TEST forgotten: off, as after INFO, until a command or a reset */
+                 dc_test = false;
+                 host_seen = true;
+@@ -2269,7 +2276,8 @@ void app_main(void) {
+         uint8_t c;
+         if (usb_serial_jtag_ll_read_rxfifo(&c, 1)) {
+             usb_stalled = false;
+-            resume_at = esp_timer_get_time() + BEACON_IDLE_US;
++            const int64_t idle = esp_timer_get_time() + BEACON_IDLE_US;
++            if (resume_at < idle) resume_at = idle;  /* a byte never shortens a PAUSE */
+             if (c == '\r') continue;
+             if (c != '\n') {
+                 if (used < sizeof(line) - 1) line[used++] = (char)c;
